@@ -85,6 +85,7 @@ export default function Home() {
     return () => controller.abort();
   }, []);
 
+
   const noticiasFiltradas =
     categoriaAtiva === "Todas"
       ? noticias
@@ -92,6 +93,7 @@ export default function Home() {
   const noticiaDestaque = noticiasFiltradas[0];
   const noticiasSecundarias = noticiasFiltradas.slice(1, 3);
   const noticiasLateral = noticiasFiltradas.slice(3, 8);
+  const noticiasCarrossel = noticias.slice(0, 10);
 
   return (
     <div className="min-h-screen bg-[#0a0f1a] text-white">
@@ -112,7 +114,7 @@ export default function Home() {
               onClick={() => setCategoriaAtiva(categoria)}
               className={`shrink-0 border-b-2 px-3 py-2 text-xs font-bold uppercase transition-colors sm:px-4 sm:text-sm ${
                 categoriaAtiva === categoria
-                  ? "border-green-500 text-green-500"
+                  ? "border-yellow-400 text-yellow-400"
                   : "border-transparent text-gray-400 hover:text-white"
               }`}
             >
@@ -122,11 +124,47 @@ export default function Home() {
         </nav>
       </header>
 
+      {noticiasCarrossel.length > 0 && (
+        <section
+          aria-label="Últimas notícias"
+          className="ticker-carrossel flex h-11 items-center overflow-hidden bg-yellow-400 text-black"
+        >
+          <span className="relative z-10 h-full shrink-0 bg-yellow-500 px-4 py-3 text-xs font-black uppercase sm:px-6">
+            Últimas
+          </span>
+          <div className="ticker-fade min-w-0 flex-1 overflow-hidden">
+            <div className="ticker-faixa flex w-max items-center">
+              {[0, 1].map((copia) => (
+                <div
+                  key={copia}
+                  aria-hidden={copia === 1}
+                  className="flex shrink-0 items-center"
+                >
+                  {noticiasCarrossel.map((noticia) => (
+                    <div key={`${copia}-${noticia.id}`} className="flex items-center">
+                      <Link
+                        href={`/noticia/${noticia.id}`}
+                        className="whitespace-nowrap px-5 text-xs font-bold hover:underline sm:text-sm"
+                      >
+                        {noticia.titulo || "Notícia sem título"}
+                      </Link>
+                      <span aria-hidden="true" className="font-bold opacity-60">
+                        |
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
       <main className="mx-auto mt-8 flex max-w-7xl flex-col gap-8 p-4 lg:flex-row">
         {carregando ? (
           <div
             role="status"
-            className="flex min-h-64 w-full items-center justify-center animate-pulse font-bold text-green-500"
+            className="flex min-h-64 w-full items-center justify-center animate-pulse font-bold text-yellow-400"
           >
             A atualizar mercados...
           </div>
@@ -165,10 +203,10 @@ export default function Home() {
                       className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                     />
                   </div>
-                  <span className="mb-2 block text-xs font-bold uppercase text-green-500">
+                  <span className="mb-2 block text-xs font-bold uppercase text-yellow-400">
                     {noticiaDestaque.categoria || "Destaque"}
                   </span>
-                  <h2 className="mb-3 text-3xl font-extrabold leading-tight text-white transition-colors group-hover:text-green-500 md:text-4xl">
+                  <h2 className="mb-3 text-3xl font-extrabold leading-tight text-white transition-colors group-hover:text-yellow-400 md:text-4xl">
                     {noticiaDestaque.titulo || "Título indisponível"}
                   </h2>
                   {noticiaDestaque.resumo && (
@@ -199,10 +237,10 @@ export default function Home() {
                           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                         />
                       </div>
-                      <span className="mb-1 block text-[10px] font-bold uppercase text-green-500">
+                      <span className="mb-1 block text-[10px] font-bold uppercase text-yellow-400">
                         {noticia.categoria || "Notícia"}
                       </span>
-                      <h3 className="mb-2 text-xl font-bold leading-tight text-white transition-colors group-hover:text-green-500">
+                      <h3 className="mb-2 text-xl font-bold leading-tight text-white transition-colors group-hover:text-yellow-400">
                         {noticia.titulo || "Título indisponível"}
                       </h3>
                     </Link>
@@ -213,7 +251,7 @@ export default function Home() {
 
             {noticiasLateral.length > 0 && (
               <aside className="lg:w-1/4 lg:border-l lg:border-gray-800 lg:pl-6">
-                <h2 className="mb-6 inline-block bg-green-500 px-3 py-1 text-sm font-extrabold uppercase text-black">
+                <h2 className="mb-6 inline-block bg-yellow-400 px-3 py-1 text-sm font-extrabold uppercase text-black">
                   Últimas Atualizações
                 </h2>
                 <div className="flex flex-col gap-6">
@@ -225,7 +263,7 @@ export default function Home() {
                       className="group flex items-start gap-4 border-b border-gray-800 pb-5 last:border-0"
                     >
                       <div className="flex-1">
-                        <span className="mb-1 block text-[10px] font-bold uppercase text-green-500">
+                        <span className="mb-1 block text-[10px] font-bold uppercase text-yellow-400">
                           {index + 1} {noticia.categoria || "Geral"}
                         </span>
                         <h3 className="text-sm font-bold leading-tight text-gray-200 transition-colors group-hover:text-white">
