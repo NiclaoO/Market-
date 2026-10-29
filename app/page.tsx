@@ -24,6 +24,14 @@ type CategoriaFiltro =
   | "Cripto"
   | "Mundo";
 
+type Ticker = {
+  symbol?: string;
+  quote?: {
+    lastPrice?: number;
+    changePercent?: number;
+  };
+};
+
 const categoriasFiltro: CategoriaFiltro[] = [
   "Todas",
   "Mercados",
@@ -51,6 +59,7 @@ export default function Home() {
   const [erro, setErro] = useState<string | null>(null);
   const [categoriaAtiva, setCategoriaAtiva] =
     useState<CategoriaFiltro>("Todas");
+  const [tickers, setTickers] = useState<Ticker[]>([]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -82,6 +91,34 @@ export default function Home() {
       setCarregando(false);
     });
 
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function buscarTickers() {
+      try {
+        const resposta = await fetch("/api/tickers", {
+          signal: controller.signal,
+        });
+
+        if (!resposta.ok) return;
+
+        const dados = await resposta.json();
+        setTickers(
+          (dados.results ?? []).filter(
+            (ticker: Ticker) => ticker.symbol && ticker.quote,
+          ),
+        );
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          console.error("Erro ao buscar tickers da Brapi:", error);
+        }
+      }
+    }
+
+    buscarTickers();
     return () => controller.abort();
   }, []);
 
@@ -153,6 +190,57 @@ export default function Home() {
                       </span>
                     </div>
                   ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {tickers.length > 0 && (
+        <section
+          aria-label="Cotações do mercado"
+          className="ticker-carrossel ticker-carrossel-escuro flex h-9 items-center overflow-hidden bg-black text-white"
+        >
+          <div className="ticker-fade min-w-0 flex-1 overflow-hidden">
+            <div className="ticker-faixa ticker-faixa-escura flex w-max items-center">
+              {[0, 1].map((copia) => (
+                <div
+                  key={copia}
+                  aria-hidden={copia === 1}
+                  className="flex shrink-0 items-center"
+                >
+                  {tickers.map((ticker) => {
+                    const variacao = ticker.quote?.changePercent ?? 0;
+                    return (
+                      <div
+                        key={`${copia}-${ticker.symbol}`}
+                        className="flex items-center whitespace-nowrap px-4 py-2 text-xs sm:text-sm"
+                      >
+                        <strong className="mr-2">{ticker.symbol}</strong>
+                        <span className="mr-2 tabular-nums">
+                          {ticker.quote?.lastPrice?.toLocaleString("pt-BR", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </span>
+                        <span
+                          className={
+                            variacao >= 0
+                              ? "text-green-400"
+                              : "text-red-400"
+                          }
+                        >
+                          {variacao >= 0 ? "+" : ""}
+                          {variacao.toLocaleString("pt-BR", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                          %
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               ))}
             </div>

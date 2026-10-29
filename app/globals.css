@@ -8,6 +8,14 @@
   animation-play-state: paused;
 }
 
+.ticker-faixa-escura {
+  animation-duration: 60s;
+}
+
+.ticker-carrossel-escuro {
+  border-top: 1px solid rgb(255 255 255 / 12%);
+}
+
 @keyframes ticker-loop {
   from {
     transform: translateX(0);
