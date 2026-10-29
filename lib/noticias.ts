@@ -1,24 +1,52 @@
 const IMAGEM_PADRAO =
-  "https://via.placeholder.com/400x250?text=Sem+Imagem";
+  "https://via.placeholder.com/800x400?text=Sem+Imagem";
 
-function extrairUrlImagem(conteudo?: string | null): string | null {
+function atributoImagem(tagImagem: string, nome: string): string | null {
+  const atributo = tagImagem.match(
+    new RegExp(`\\b${nome}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i"),
+  );
+  return atributo?.[1] ?? atributo?.[2] ?? atributo?.[3] ?? null;
+}
+
+function extrairUrlImagem(
+  conteudo?: string | null,
+  somenteOriginal = false,
+): string | null {
   if (!conteudo) return null;
 
   const tagImagem = conteudo.match(/<img\b[^>]*>/i)?.[0];
-  const url = tagImagem
-    ? tagImagem.match(
-        /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i,
-      )
-    : null;
-  const candidata = (url?.[1] ?? url?.[2] ?? url?.[3] ?? conteudo)
+  const imagemOriginal =
+    tagImagem ? atributoImagem(tagImagem, "data-orig-file") : null;
+  if (somenteOriginal && !imagemOriginal) return null;
+
+  const candidata = imagemOriginal ??
+    (tagImagem ? atributoImagem(tagImagem, "src") : null) ??
+    conteudo;
+  const urlLimpa = candidata
     .replace(/&amp;/gi, "&")
     .trim();
 
   try {
-    const imagemUrl = new URL(candidata);
-    return imagemUrl.protocol === "https:" || imagemUrl.protocol === "http:"
-      ? imagemUrl.toString()
-      : null;
+    const imagemUrl = new URL(urlLimpa);
+    if (imagemUrl.protocol !== "https:" && imagemUrl.protocol !== "http:") {
+      return null;
+    }
+
+    const parametrosAssinados = [...imagemUrl.searchParams.keys()].some(
+      (parametro) =>
+        /^(signature|sig|token|expires|key|policy|x-amz-|x-goog-)/i.test(
+          parametro,
+        ),
+    );
+    if (
+      !imagemOriginal &&
+      imagemUrl.searchParams.has("fit") &&
+      !parametrosAssinados
+    ) {
+      imagemUrl.search = "";
+    }
+
+    return imagemUrl.toString();
   } catch {
     return null;
   }
@@ -27,6 +55,11 @@ function extrairUrlImagem(conteudo?: string | null): string | null {
 export function extrairImagem(
   ...campos: Array<string | null | undefined>
 ): string {
+  for (const campo of campos) {
+    const imagemOriginal = extrairUrlImagem(campo, true);
+    if (imagemOriginal) return imagemOriginal;
+  }
+
   for (const campo of campos) {
     const imagem = extrairUrlImagem(campo);
     if (imagem) return imagem;
