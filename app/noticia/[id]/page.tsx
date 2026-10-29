@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import DOMPurify from "dompurify";
 import { supabase } from "../../../supabaseClient";
+import { extrairImagem } from "../../../lib/noticias";
 
 type Noticia = {
   id: number | string;
@@ -133,13 +134,15 @@ export default function NoticiaPage() {
                 </time>
               </div>
             </div>
-            {noticia.imagem && (
-              <img
-                src={noticia.imagem}
-                alt={noticia.titulo || ""}
-                className="mb-8 aspect-[16/9] w-full border border-gray-800 bg-gray-900 object-cover"
-              />
-            )}
+            <img
+              src={extrairImagem(
+                noticia.imagem,
+                noticia.resumo,
+                noticia.texto_completo,
+              )}
+              alt={noticia.titulo || ""}
+              className="mb-8 aspect-[16/9] w-full border border-gray-800 bg-gray-900 object-cover"
+            />
             {noticia.texto_completo ? (
               <div
                 className="article-content max-w-none font-serif text-lg leading-relaxed text-gray-300"
