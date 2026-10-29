@@ -20,14 +20,18 @@ type CategoriaFiltro =
   | "Mercados"
   | "Política"
   | "Economia"
-  | "Consumo";
+  | "Tecnologia"
+  | "Cripto"
+  | "Mundo";
 
 const categoriasFiltro: CategoriaFiltro[] = [
   "Todas",
   "Mercados",
   "Política",
   "Economia",
-  "Consumo",
+  "Tecnologia",
+  "Cripto",
+  "Mundo",
 ];
 
 function resumoEmTexto(resumo: string) {
