@@ -85,22 +85,20 @@ export default function Home() {
     categoriaAtiva === "Todas"
       ? noticias
       : noticias.filter((noticia) => noticia.categoria === categoriaAtiva);
+  const noticiaDestaque = noticiasFiltradas[0];
+  const noticiasSecundarias = noticiasFiltradas.slice(1, 3);
+  const noticiasLateral = noticiasFiltradas.slice(3, 8);
 
   return (
-    <main className="min-h-screen bg-white font-sans text-black">
-      <header className="border-b border-gray-800 bg-black py-4">
-        <div className="mx-auto max-w-[1400px] px-4 text-center">
-          <h1 className="text-[35px] font-bold uppercase leading-tight tracking-tight md:text-[40px]">
-            Market Atlas
-          </h1>
-        </div>
-      </header>
+    <div className="min-h-screen bg-[#0a0f1a] text-white">
+      <header className="flex flex-col items-center justify-center border-b border-gray-800 bg-black py-8">
+        <h1 className="text-4xl font-black uppercase tracking-widest text-white md:text-5xl">
+          Market Atlas
+        </h1>
 
-      <section className="mx-auto mt-10 flex max-w-7xl flex-col gap-8 p-4 lg:flex-row">
-        <div className="lg:w-3/4">
         <nav
           aria-label="Filtrar notícias por categoria"
-          className="mb-8 flex gap-4 overflow-x-auto border-b border-gray-200 pb-4"
+          className="mt-6 flex max-w-full gap-2 overflow-x-auto px-4 sm:gap-4"
         >
           {categoriasFiltro.map((categoria) => (
             <button
@@ -108,113 +106,145 @@ export default function Home() {
               type="button"
               aria-pressed={categoriaAtiva === categoria}
               onClick={() => setCategoriaAtiva(categoria)}
-              className={`shrink-0 px-4 py-2 font-bold transition-colors ${
+              className={`shrink-0 border-b-2 px-3 py-2 text-xs font-bold uppercase transition-colors sm:px-4 sm:text-sm ${
                 categoriaAtiva === categoria
-                  ? "border-b-2 border-green-500 text-green-500"
-                  : "text-gray-500 hover:text-black"
+                  ? "border-green-500 text-green-500"
+                  : "border-transparent text-gray-400 hover:text-white"
               }`}
             >
               {categoria}
             </button>
           ))}
         </nav>
+      </header>
 
-        {carregando && (
+      <main className="mx-auto mt-8 flex max-w-7xl flex-col gap-8 p-4 lg:flex-row">
+        {carregando ? (
           <div
             role="status"
-            className="flex h-64 items-center justify-center animate-pulse font-bold text-green-600"
+            className="flex min-h-64 w-full items-center justify-center animate-pulse font-bold text-green-500"
           >
             A atualizar mercados...
           </div>
-        )}
-
-        {erro && (
-          <div role="alert" className="py-10 text-center text-red-600">
+        ) : erro ? (
+          <div
+            role="alert"
+            className="w-full py-10 text-center text-red-400"
+          >
             {erro}
           </div>
-        )}
-
-        {!carregando &&
-          !erro &&
-          noticiasFiltradas.length === 0 && (
-            <p className="py-10 text-center text-gray-400">
-              Nenhuma notícia encontrada
-              {categoriaAtiva !== "Todas" ? ` em ${categoriaAtiva}.` : "."}
-            </p>
-          )}
-
-        {!carregando &&
-          !erro &&
-          noticiasFiltradas.length > 0 && (
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-              {noticiasFiltradas.slice(0, 3).map((noticia) => (
+        ) : noticiasFiltradas.length === 0 ? (
+          <p className="w-full py-10 text-center text-gray-400">
+            Nenhuma notícia encontrada
+            {categoriaAtiva !== "Todas" ? ` em ${categoriaAtiva}.` : "."}
+          </p>
+        ) : (
+          <>
+            <section
+              aria-label="Notícias principais"
+              className="flex flex-col gap-8 lg:w-3/4"
+            >
+              {noticiaDestaque && (
                 <Link
-                  key={noticia.id}
-                  href={`/noticia/${noticia.id}`}
-                  aria-label={`Ler notícia: ${noticia.titulo ?? "Notícia"}`}
-                  className="group flex cursor-pointer flex-col"
+                  href={`/noticia/${noticiaDestaque.id}`}
+                  aria-label={`Ler notícia: ${noticiaDestaque.titulo ?? "Notícia"}`}
+                  className="group block"
                 >
-                  <div className="mb-3 h-48 overflow-hidden bg-gray-100">
+                  <div className="mb-5 h-64 overflow-hidden rounded-md bg-gray-800 sm:h-80 lg:h-[400px]">
                     <img
                       src={extrairImagem(
-                        noticia.imagem,
-                        noticia.resumo,
-                        noticia.texto_completo,
+                        noticiaDestaque.imagem,
+                        noticiaDestaque.texto_completo,
+                        noticiaDestaque.resumo,
                       )}
-                      alt={noticia.titulo ?? ""}
-                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      alt={noticiaDestaque.titulo ?? "Capa da notícia"}
+                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                     />
                   </div>
-                  <h3 className="mb-2 text-xl font-bold leading-tight text-black transition-colors group-hover:text-blue-600">
-                    {noticia.titulo || "Título indisponível"}
-                  </h3>
-                  {noticia.resumo && (
-                    <p className="line-clamp-3 text-sm text-gray-600">
-                      {resumoEmTexto(noticia.resumo)}
+                  <span className="mb-2 block text-xs font-bold uppercase text-green-500">
+                    {noticiaDestaque.categoria || "Destaque"}
+                  </span>
+                  <h2 className="mb-3 text-3xl font-extrabold leading-tight text-white transition-colors group-hover:text-green-500 md:text-4xl">
+                    {noticiaDestaque.titulo || "Título indisponível"}
+                  </h2>
+                  {noticiaDestaque.resumo && (
+                    <p className="line-clamp-3 text-lg text-gray-400">
+                      {resumoEmTexto(noticiaDestaque.resumo)}
                     </p>
                   )}
                 </Link>
-              ))}
-            </div>
-          )}
-        </div>
+              )}
 
-        {!carregando && !erro && noticiasFiltradas.length > 3 && (
-          <aside className="lg:w-1/4 lg:border-l lg:border-gray-200 lg:pl-6">
-            <h2 className="mb-6 inline-block bg-cyan-400 px-3 py-1 text-sm font-extrabold uppercase text-black">
-              Mais Lidas
-            </h2>
-            <div className="flex flex-col gap-5">
-              {noticiasFiltradas.slice(3, 8).map((noticia, index) => (
-                <Link
-                  key={noticia.id}
-                  href={`/noticia/${noticia.id}`}
-                  aria-label={`Ler notícia: ${noticia.titulo ?? "Notícia"}`}
-                  className="group flex cursor-pointer items-start gap-4 border-b border-gray-200 pb-4 last:border-0"
-                >
-                  <div className="flex-1">
-                    <span className="mb-1 block text-xs font-bold uppercase text-cyan-700">
-                      {index + 1} {noticia.categoria || "Mercados"}
-                    </span>
-                    <h3 className="text-sm font-bold leading-tight text-black group-hover:text-blue-600">
-                      {noticia.titulo || "Título indisponível"}
-                    </h3>
-                  </div>
-                  <img
-                    src={extrairImagem(
-                      noticia.imagem,
-                      noticia.resumo,
-                      noticia.texto_completo,
-                    )}
-                    alt={noticia.titulo ?? ""}
-                    className="h-20 w-20 shrink-0 bg-gray-100 object-cover object-center"
-                  />
-                </Link>
-              ))}
-            </div>
-          </aside>
+              {noticiasSecundarias.length > 0 && (
+                <div className="grid grid-cols-1 gap-6 border-t border-gray-800 pt-6 md:grid-cols-2">
+                  {noticiasSecundarias.map((noticia) => (
+                    <Link
+                      key={noticia.id}
+                      href={`/noticia/${noticia.id}`}
+                      aria-label={`Ler notícia: ${noticia.titulo ?? "Notícia"}`}
+                      className="group flex flex-col"
+                    >
+                      <div className="mb-4 h-48 overflow-hidden rounded-md bg-gray-800">
+                        <img
+                          src={extrairImagem(
+                            noticia.imagem,
+                            noticia.texto_completo,
+                            noticia.resumo,
+                          )}
+                          alt={noticia.titulo ?? "Capa da notícia"}
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
+                      </div>
+                      <span className="mb-1 block text-[10px] font-bold uppercase text-green-500">
+                        {noticia.categoria || "Notícia"}
+                      </span>
+                      <h3 className="mb-2 text-xl font-bold leading-tight text-white transition-colors group-hover:text-green-500">
+                        {noticia.titulo || "Título indisponível"}
+                      </h3>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {noticiasLateral.length > 0 && (
+              <aside className="lg:w-1/4 lg:border-l lg:border-gray-800 lg:pl-6">
+                <h2 className="mb-6 inline-block bg-green-500 px-3 py-1 text-sm font-extrabold uppercase text-black">
+                  Últimas Atualizações
+                </h2>
+                <div className="flex flex-col gap-6">
+                  {noticiasLateral.map((noticia, index) => (
+                    <Link
+                      key={noticia.id}
+                      href={`/noticia/${noticia.id}`}
+                      aria-label={`Ler notícia: ${noticia.titulo ?? "Notícia"}`}
+                      className="group flex items-start gap-4 border-b border-gray-800 pb-5 last:border-0"
+                    >
+                      <div className="flex-1">
+                        <span className="mb-1 block text-[10px] font-bold uppercase text-green-500">
+                          {index + 1} {noticia.categoria || "Geral"}
+                        </span>
+                        <h3 className="text-sm font-bold leading-tight text-gray-200 transition-colors group-hover:text-white">
+                          {noticia.titulo || "Título indisponível"}
+                        </h3>
+                      </div>
+                      <img
+                        src={extrairImagem(
+                          noticia.imagem,
+                          noticia.texto_completo,
+                          noticia.resumo,
+                        )}
+                        alt={noticia.titulo ?? "Miniatura"}
+                        className="h-20 w-20 shrink-0 rounded bg-gray-800 object-cover object-center"
+                      />
+                    </Link>
+                  ))}
+                </div>
+              </aside>
+            )}
+          </>
         )}
-      </section>
-    </main>
+      </main>
+    </div>
   );
 }
