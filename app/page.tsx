@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { supabase } from "../supabaseClient";
-import { extrairImagem } from "../lib/noticias";
+import { extrairImagem, imagemDisponivel } from "../lib/noticias";
 
 type Noticia = {
   id: number | string;
@@ -12,6 +12,8 @@ type Noticia = {
   resumo?: string | null;
   imagem?: string | null;
   url?: string | null;
+  link_original?: string | null;
+  linkExterno?: string;
   texto_completo?: string | null;
 };
 
@@ -30,6 +32,15 @@ type Ticker = {
     lastPrice?: number;
     changePercent?: number;
   };
+};
+
+type NoticiaRSS = {
+  id: string;
+  titulo: string;
+  link: string;
+  imagem: string;
+  categoria: Exclude<CategoriaFiltro, "Todas">;
+  data: string | null;
 };
 
 const categoriasFiltro: CategoriaFiltro[] = [
@@ -53,6 +64,87 @@ function resumoEmTexto(resumo: string) {
     .trim();
 }
 
+function categoriaCorresponde(
+  categoriaNoticia: string | null | undefined,
+  categoriaFiltro: CategoriaFiltro,
+) {
+  return (
+    normalizarCategoria(categoriaNoticia) ===
+    normalizarCategoria(categoriaFiltro)
+  );
+}
+
+function normalizarCategoria(categoria: string | null | undefined) {
+  return (categoria ?? "")
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("pt-BR");
+}
+
+function intercalarMercadosECripto(noticias: Noticia[]) {
+  const mercados = noticias.filter((noticia) => {
+    const categoria = normalizarCategoria(noticia.categoria);
+    return categoria === "mercados" || categoria === "exclusivo";
+  });
+  const cripto = noticias.filter(
+    (noticia) => normalizarCategoria(noticia.categoria) === "cripto",
+  );
+  const outras = noticias.filter((noticia) => {
+    const categoria = normalizarCategoria(noticia.categoria);
+    return categoria !== "mercados" &&
+      categoria !== "exclusivo" &&
+      categoria !== "cripto";
+  });
+  const intercaladas: Noticia[] = [];
+  const tamanhoMaximo = Math.max(mercados.length, cripto.length);
+
+  for (let indice = 0; indice < tamanhoMaximo; indice += 1) {
+    if (mercados[indice]) intercaladas.push(mercados[indice]);
+    if (cripto[indice]) intercaladas.push(cripto[indice]);
+  }
+
+  return [...intercaladas, ...outras];
+}
+
+function LinkNoticia({
+  noticia,
+  className,
+  ariaLabel,
+  children,
+}: {
+  noticia: Noticia;
+  className: string;
+  ariaLabel?: string;
+  children: ReactNode;
+}) {
+  const linkExterno = noticia.linkExterno ?? noticia.link_original;
+
+  if (linkExterno) {
+    return (
+      <a
+        href={linkExterno}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={ariaLabel}
+        className={className}
+      >
+        {children}
+      </a>
+    );
+  }
+
+  return (
+    <Link
+      href={`/noticia/${noticia.id}`}
+      aria-label={ariaLabel}
+      className={className}
+    >
+      {children}
+    </Link>
+  );
+}
+
 export default function Home() {
   const [noticias, setNoticias] = useState<Noticia[]>([]);
   const [carregando, setCarregando] = useState(true);
@@ -60,6 +152,9 @@ export default function Home() {
   const [categoriaAtiva, setCategoriaAtiva] =
     useState<CategoriaFiltro>("Todas");
   const [tickers, setTickers] = useState<Ticker[]>([]);
+  const [noticiasRSS, setNoticiasRSS] = useState<NoticiaRSS[]>([]);
+  const [carregandoRSS, setCarregandoRSS] = useState(true);
+  const [erroRSS, setErroRSS] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -69,6 +164,7 @@ export default function Home() {
         .from("noticias")
         .select("*")
         .order("created_at", { ascending: false })
+        .limit(30)
         .abortSignal(controller.signal);
 
       if (controller.signal.aborted) return;
@@ -91,6 +187,43 @@ export default function Home() {
       setCarregando(false);
     });
 
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function buscarNoticiasRSS() {
+      try {
+        const resposta = await fetch("/api/noticias-rss", {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        const dados: { noticias?: NoticiaRSS[]; error?: string } =
+          await resposta.json();
+
+        if (!resposta.ok) {
+          throw new Error(
+            dados.error ?? "Não foi possível carregar notícias externas.",
+          );
+        }
+
+        if (!Array.isArray(dados.noticias)) {
+          throw new Error("A resposta dos feeds RSS está em formato inválido.");
+        }
+
+        setNoticiasRSS(dados.noticias);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          console.error("Erro ao buscar notícias dos feeds RSS:", error);
+          setErroRSS("Não foi possível carregar notícias das fontes externas.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setCarregandoRSS(false);
+      }
+    }
+
+    buscarNoticiasRSS();
     return () => controller.abort();
   }, []);
 
@@ -123,14 +256,72 @@ export default function Home() {
   }, []);
 
 
-  const noticiasFiltradas =
+  const noticiasValidas = noticias.filter(
+    (noticia) =>
+      noticia.titulo?.trim() &&
+      imagemDisponivel(
+        noticia.imagem,
+        noticia.texto_completo,
+        noticia.resumo,
+      ),
+  );
+  const noticiasBancoFiltradas =
     categoriaAtiva === "Todas"
-      ? noticias
-      : noticias.filter((noticia) => noticia.categoria === categoriaAtiva);
-  const noticiaDestaque = noticiasFiltradas[0];
-  const noticiasSecundarias = noticiasFiltradas.slice(1, 3);
-  const noticiasLateral = noticiasFiltradas.slice(3, 8);
-  const noticiasCarrossel = noticias.slice(0, 10);
+      ? noticiasValidas
+      : noticiasValidas.filter(
+          (noticia) => categoriaCorresponde(noticia.categoria, categoriaAtiva),
+        );
+  const noticiasRSSFiltradas =
+    categoriaAtiva === "Todas"
+      ? noticiasRSS
+      : noticiasRSS.filter(
+          (noticia) => categoriaCorresponde(noticia.categoria, categoriaAtiva),
+        );
+  const noticiasRSSFiltradasSemDuplicatas = noticiasRSSFiltradas.filter(
+    (noticia) =>
+      !noticiasBancoFiltradas.some(
+        (noticiaBanco) => noticiaBanco.link_original === noticia.link,
+      ),
+  );
+  const noticiasRSSComImagem = noticiasRSSFiltradasSemDuplicatas.filter(
+    (noticia) => imagemDisponivel(noticia.imagem),
+  );
+  const noticiasRSSParaExibir: Noticia[] = noticiasRSSComImagem.map(
+    (noticia) => ({
+      id: noticia.id,
+      titulo: noticia.titulo,
+      categoria: noticia.categoria,
+      imagem: noticia.imagem,
+      linkExterno: noticia.link,
+    }),
+  );
+  const noticiasFiltradas = [
+    ...noticiasBancoFiltradas,
+    ...noticiasRSSParaExibir,
+  ];
+  const noticiasOrdenadas =
+    categoriaAtiva === "Todas"
+      ? intercalarMercadosECripto(noticiasFiltradas).slice(0, 30)
+      : noticiasFiltradas.slice(0, 30);
+  const noticiaDestaque = noticiasOrdenadas[0];
+  const noticiasSecundarias = noticiasOrdenadas.slice(1, 7);
+  const noticiasLateral = noticiasOrdenadas.slice(7, 17);
+  const noticiasCarrossel = (
+    noticiasValidas.length > 0
+      ? noticiasValidas
+    : noticiasRSSComImagem.map((noticia) => ({
+          id: noticia.id,
+          titulo: noticia.titulo,
+          categoria: noticia.categoria,
+          imagem: noticia.imagem,
+          linkExterno: noticia.link,
+        }))
+  ).slice(0, 10);
+  const carregandoConteudo =
+    carregando ||
+    (noticiasBancoFiltradas.length === 0 &&
+      noticiasRSSComImagem.length === 0 &&
+      carregandoRSS);
 
   return (
     <div className="min-h-screen bg-[#0a0f1a] text-white">
@@ -179,12 +370,12 @@ export default function Home() {
                 >
                   {noticiasCarrossel.map((noticia) => (
                     <div key={`${copia}-${noticia.id}`} className="flex items-center">
-                      <Link
-                        href={`/noticia/${noticia.id}`}
+                      <LinkNoticia
+                        noticia={noticia}
                         className="whitespace-nowrap px-5 text-xs font-bold hover:underline sm:text-sm"
                       >
                         {noticia.titulo || "Notícia sem título"}
-                      </Link>
+                      </LinkNoticia>
                       <span aria-hidden="true" className="font-bold opacity-60">
                         |
                       </span>
@@ -249,21 +440,21 @@ export default function Home() {
       )}
 
       <main className="mx-auto mt-8 flex max-w-7xl flex-col gap-8 p-4 lg:flex-row">
-        {carregando ? (
+        {carregandoConteudo ? (
           <div
             role="status"
             className="flex min-h-64 w-full items-center justify-center animate-pulse font-bold text-yellow-400"
           >
             A atualizar mercados...
           </div>
-        ) : erro ? (
+        ) : noticiasOrdenadas.length === 0 && erro ? (
           <div
             role="alert"
             className="w-full py-10 text-center text-red-400"
           >
             {erro}
           </div>
-        ) : noticiasFiltradas.length === 0 ? (
+        ) : noticiasOrdenadas.length === 0 ? (
           <p className="w-full py-10 text-center text-gray-400">
             Nenhuma notícia encontrada
             {categoriaAtiva !== "Todas" ? ` em ${categoriaAtiva}.` : "."}
@@ -274,10 +465,18 @@ export default function Home() {
               aria-label="Notícias principais"
               className="flex flex-col gap-8 lg:w-3/4"
             >
+              {erro &&
+                noticiasBancoFiltradas.length === 0 &&
+                noticiasRSSParaExibir.length > 0 && (
+                  <p role="status" className="text-sm text-gray-400">
+                    Não foi possível carregar o banco de notícias. Exibindo
+                    notícias de fontes externas.
+                  </p>
+                )}
               {noticiaDestaque && (
-                <Link
-                  href={`/noticia/${noticiaDestaque.id}`}
-                  aria-label={`Ler notícia: ${noticiaDestaque.titulo ?? "Notícia"}`}
+                <LinkNoticia
+                  noticia={noticiaDestaque}
+                  ariaLabel={`Ler notícia: ${noticiaDestaque.titulo ?? "Notícia"}`}
                   className="group block"
                 >
                   <div className="mb-5 h-64 overflow-hidden rounded-md bg-gray-800 sm:h-80 lg:h-[400px]">
@@ -302,16 +501,16 @@ export default function Home() {
                       {resumoEmTexto(noticiaDestaque.resumo)}
                     </p>
                   )}
-                </Link>
+                </LinkNoticia>
               )}
 
               {noticiasSecundarias.length > 0 && (
                 <div className="grid grid-cols-1 gap-6 border-t border-gray-800 pt-6 md:grid-cols-2">
                   {noticiasSecundarias.map((noticia) => (
-                    <Link
+                    <LinkNoticia
                       key={noticia.id}
-                      href={`/noticia/${noticia.id}`}
-                      aria-label={`Ler notícia: ${noticia.titulo ?? "Notícia"}`}
+                      noticia={noticia}
+                      ariaLabel={`Ler notícia: ${noticia.titulo ?? "Notícia"}`}
                       className="group flex flex-col"
                     >
                       <div className="mb-4 h-48 overflow-hidden rounded-md bg-gray-800">
@@ -331,7 +530,7 @@ export default function Home() {
                       <h3 className="mb-2 text-xl font-bold leading-tight text-white transition-colors group-hover:text-yellow-400">
                         {noticia.titulo || "Título indisponível"}
                       </h3>
-                    </Link>
+                    </LinkNoticia>
                   ))}
                 </div>
               )}
@@ -344,10 +543,10 @@ export default function Home() {
                 </h2>
                 <div className="flex flex-col gap-6">
                   {noticiasLateral.map((noticia, index) => (
-                    <Link
+                    <LinkNoticia
                       key={noticia.id}
-                      href={`/noticia/${noticia.id}`}
-                      aria-label={`Ler notícia: ${noticia.titulo ?? "Notícia"}`}
+                      noticia={noticia}
+                      ariaLabel={`Ler notícia: ${noticia.titulo ?? "Notícia"}`}
                       className="group flex items-start gap-4 border-b border-gray-800 pb-5 last:border-0"
                     >
                       <div className="flex-1">
@@ -367,7 +566,7 @@ export default function Home() {
                         alt={noticia.titulo ?? "Miniatura"}
                         className="h-20 w-20 shrink-0 rounded bg-gray-800 object-cover object-center"
                       />
-                    </Link>
+                    </LinkNoticia>
                   ))}
                 </div>
               </aside>
@@ -375,6 +574,77 @@ export default function Home() {
           </>
         )}
       </main>
+
+      <section
+        aria-labelledby="noticias-externas-titulo"
+        className="mx-auto max-w-7xl px-4 pb-12"
+      >
+        <h2
+          id="noticias-externas-titulo"
+          className="mb-6 border-b border-gray-800 pb-3 text-2xl font-extrabold text-white"
+        >
+          Notícias de fontes externas
+        </h2>
+        {carregandoRSS ? (
+          <p role="status" className="text-gray-400">
+            Carregando notícias externas...
+          </p>
+        ) : erroRSS ? (
+          <p role="alert" className="text-red-400">
+            {erroRSS}
+          </p>
+        ) : noticiasRSSComImagem.length === 0 ? (
+          <p className="text-gray-400">
+            Nenhuma notícia externa encontrada
+            {categoriaAtiva !== "Todas" ? ` em ${categoriaAtiva}.` : "."}
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+            {noticiasRSSComImagem.map((noticia) => (
+              <article
+                key={noticia.id}
+                className="flex flex-col overflow-hidden rounded-xl border border-gray-800 bg-gray-900"
+              >
+                <img
+                  src={noticia.imagem}
+                  alt={noticia.titulo}
+                  loading="lazy"
+                  className="h-48 w-full border-b border-gray-800 bg-gray-800 object-cover"
+                />
+                <div className="flex flex-grow flex-col justify-between p-6">
+                  <div>
+                    <span className="text-xs font-bold uppercase tracking-wider text-yellow-400">
+                      {noticia.categoria}
+                    </span>
+                    <h3 className="mb-4 mt-3 text-lg font-bold leading-snug text-white">
+                      {noticia.titulo}
+                    </h3>
+                    {noticia.data && (
+                      <time
+                        dateTime={noticia.data}
+                        className="text-xs text-gray-500"
+                      >
+                        {new Intl.DateTimeFormat("pt-BR", {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        }).format(new Date(noticia.data))}
+                      </time>
+                    )}
+                  </div>
+                  <a
+                    href={noticia.link}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-5 text-sm text-gray-400 transition-colors hover:text-white"
+                  >
+                    Ler notícia original ↗
+                  </a>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

@@ -67,3 +67,13 @@ export function extrairImagem(
 
   return IMAGEM_PADRAO;
 }
+
+export function imagemDisponivel(
+  ...campos: Array<string | null | undefined>
+): boolean {
+  const imagem = extrairImagem(...campos);
+  return (
+    imagem !== IMAGEM_PADRAO &&
+    !/placehold\.co|placeholder\.com/i.test(imagem)
+  );
+}
