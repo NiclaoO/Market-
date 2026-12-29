@@ -64,11 +64,11 @@ const feeds: FeedConfig[] = [
   },
 ];
 
-const LIMITE_POR_EXECUCAO = 3;
+const LIMITE_POR_EXECUCAO = 1;
 const LIMITE_ITENS_POR_FEED = 20;
 const MODELOS = [
-  "gemini-2.5-flash",
   "gemini-2.5-flash-lite",
+  "gemini-2.5-flash",
   "gemini-2.0-flash",
 ];
 
@@ -265,17 +265,33 @@ export async function POST(request: Request) {
       });
     }
 
+    const teste = searchParams.get("teste");
+    if (teste === "rss") {
+      etapa = "teste_rss";
+      const feed = await parser.parseURL("https://cryptoslate.com/feed/");
+      return NextResponse.json({
+        ok: true,
+        etapa: "rss",
+        qtd: feed.items?.length ?? 0,
+      });
+    }
+    if (teste && teste !== "supabase") {
+      return NextResponse.json(
+        { ok: false, etapa: "teste", erro: "Teste desconhecido." },
+        { status: 400 },
+      );
+    }
+
     etapa = "configuracao";
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     const geminiApiKey = process.env.GEMINI_API_KEY;
-    if (!supabaseUrl || !supabaseKey || !geminiApiKey) {
+    if (!supabaseUrl || !supabaseKey) {
       return NextResponse.json(
         {
           ok: false,
           etapa,
-          erro:
-            "Configure NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY e GEMINI_API_KEY.",
+          erro: "Configure NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_ANON_KEY.",
         },
         { status: 503 },
       );
@@ -287,6 +303,30 @@ export async function POST(request: Request) {
         persistSession: false,
       },
     });
+
+    if (teste === "supabase") {
+      etapa = "teste_supabase";
+      const { error } = await supabase
+        .from("noticias")
+        .select("id")
+        .limit(1);
+      return NextResponse.json(
+        {
+          ok: !error,
+          etapa: "supabase",
+          erro: error?.message ?? null,
+        },
+        { status: error ? 500 : 200 },
+      );
+    }
+
+    if (!geminiApiKey) {
+      return NextResponse.json(
+        { ok: false, etapa, erro: "Configure GEMINI_API_KEY." },
+        { status: 503 },
+      );
+    }
+
     const ai = new GoogleGenAI({ apiKey: geminiApiKey });
 
     etapa = "rss";
