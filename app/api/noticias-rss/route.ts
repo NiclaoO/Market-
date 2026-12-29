@@ -1,6 +1,9 @@
 import Parser from "rss-parser";
 import { extrairImagem, imagemDisponivel } from "../../../lib/noticias";
 
+// atualiza os feeds no máximo a cada 3 min; entre isso, serve o cache
+export const revalidate = 180;
+
 type CategoriaNoticia =
   | "Mercados"
   | "Política"
@@ -209,7 +212,8 @@ export async function GET() {
     { noticias },
     {
       headers: {
-        "Cache-Control": "no-store",
+        "Cache-Control":
+          "public, max-age=60, s-maxage=180, stale-while-revalidate=600",
       },
     },
   );

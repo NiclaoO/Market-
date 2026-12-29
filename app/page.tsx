@@ -162,7 +162,9 @@ export default function Home() {
     async function buscarNoticiasDoBanco() {
       const { data, error } = await supabase
         .from("noticias")
-        .select("*")
+        .select(
+          "id, titulo, categoria, imagem, resumo, texto_completo, link_original",
+        )
         .order("created_at", { ascending: false })
         .limit(30)
         .abortSignal(controller.signal);
@@ -197,7 +199,6 @@ export default function Home() {
       try {
         const resposta = await fetch("/api/noticias-rss", {
           signal: controller.signal,
-          cache: "no-store",
         });
         const dados: { noticias?: NoticiaRSS[]; error?: string } =
           await resposta.json();

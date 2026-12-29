@@ -1,9 +1,9 @@
+// cache do ISR: resposta servida por 5 min, atualizada em segundo plano
+export const revalidate = 300;
+
 export async function GET() {
   try {
-    const resposta = await fetch(
-      "https://brapi.dev/api/v2/tickers",
-      { cache: "no-store" },
-    );
+    const resposta = await fetch("https://brapi.dev/api/v2/tickers");
 
     if (!resposta.ok) {
       return Response.json(
@@ -13,7 +13,10 @@ export async function GET() {
     }
 
     return Response.json(await resposta.json(), {
-      headers: { "Cache-Control": "public, max-age=60, stale-while-revalidate=300" },
+      headers: {
+        "Cache-Control":
+          "public, max-age=60, s-maxage=300, stale-while-revalidate=600",
+      },
     });
   } catch (error) {
     console.error("Erro ao buscar tickers na Brapi:", error);

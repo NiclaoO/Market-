@@ -1,5 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { createClient } from "@supabase/supabase-js";
+import { NextResponse } from "next/server";
 import Parser from "rss-parser";
 import { extrairImagem, imagemDisponivel } from "../../../lib/noticias";
 
@@ -227,40 +228,68 @@ function criarConteudoComFonte(resumo: string, linkOriginal: string): string {
 }
 
 export async function POST(request: Request) {
-  const cronSecret = process.env.CRON_SECRET;
-  if (!cronSecret) {
-    return Response.json(
-      { erro: "Configure CRON_SECRET no ambiente do servidor." },
-      { status: 503 },
-    );
-  }
-
-  if (request.headers.get("authorization") !== `Bearer ${cronSecret}`) {
-    return Response.json({ erro: "Não autorizado." }, { status: 401 });
-  }
-
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  const geminiApiKey = process.env.GEMINI_API_KEY;
-  if (!supabaseUrl || !supabaseKey || !geminiApiKey) {
-    return Response.json(
-      {
-        erro:
-          "Configure NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY e GEMINI_API_KEY.",
-      },
-      { status: 503 },
-    );
-  }
-
-  const supabase = createClient(supabaseUrl, supabaseKey, {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false,
-    },
-  });
-  const ai = new GoogleGenAI({ apiKey: geminiApiKey });
-
+  let etapa = "inicio";
   try {
+    etapa = "auth";
+    const cronSecret = process.env.CRON_SECRET;
+    if (!cronSecret) {
+      return NextResponse.json(
+        { ok: false, etapa, erro: "CRON_SECRET nao configurado" },
+        { status: 503 },
+      );
+    }
+
+    const authHeader = request.headers.get("authorization");
+    if (authHeader !== `Bearer ${cronSecret}`) {
+      return NextResponse.json(
+        { ok: false, etapa, erro: "Nao autorizado" },
+        { status: 401 },
+      );
+    }
+
+    const { searchParams } = new URL(request.url);
+    if (searchParams.get("diag") === "1") {
+      return NextResponse.json({
+        ok: true,
+        etapa: "diagnostico",
+        env: {
+          NEXT_PUBLIC_SUPABASE_URL: Boolean(
+            process.env.NEXT_PUBLIC_SUPABASE_URL,
+          ),
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: Boolean(
+            process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+          ),
+          GEMINI_API_KEY: Boolean(process.env.GEMINI_API_KEY),
+          CRON_SECRET: Boolean(process.env.CRON_SECRET),
+        },
+      });
+    }
+
+    etapa = "configuracao";
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const geminiApiKey = process.env.GEMINI_API_KEY;
+    if (!supabaseUrl || !supabaseKey || !geminiApiKey) {
+      return NextResponse.json(
+        {
+          ok: false,
+          etapa,
+          erro:
+            "Configure NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY e GEMINI_API_KEY.",
+        },
+        { status: 503 },
+      );
+    }
+
+    const supabase = createClient(supabaseUrl, supabaseKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+    });
+    const ai = new GoogleGenAI({ apiKey: geminiApiKey });
+
+    etapa = "rss";
     const resultadosFeeds = await Promise.all(
       feeds.map(async (feedConfig) => ({
         feedConfig,
@@ -269,8 +298,12 @@ export async function POST(request: Request) {
     );
 
     if (resultadosFeeds.every(({ resultado }) => !resultado.sucesso)) {
-      return Response.json(
-        { erro: "Não foi possível carregar notícias das fontes externas." },
+      return NextResponse.json(
+        {
+          ok: false,
+          etapa,
+          erro: "Não foi possível carregar notícias das fontes externas.",
+        },
         { status: 502 },
       );
     }
@@ -294,7 +327,9 @@ export async function POST(request: Request) {
       .map(({ feedConfig }) => feedConfig.nome);
 
     if (candidatosUnicos.length === 0) {
-      return Response.json({
+      return NextResponse.json({
+        ok: true,
+        etapa,
         success: true,
         encontradas: 0,
         reescritas_e_salvas: 0,
@@ -302,6 +337,7 @@ export async function POST(request: Request) {
       });
     }
 
+    etapa = "verificar_duplicatas";
     const { data: existentes, error: erroBusca } = await supabase
       .from("noticias")
       .select("link_original")
@@ -312,8 +348,12 @@ export async function POST(request: Request) {
 
     if (erroBusca) {
       console.error("Erro ao verificar links existentes no Supabase:", erroBusca);
-      return Response.json(
-        { erro: "Não foi possível verificar notícias já publicadas." },
+      return NextResponse.json(
+        {
+          ok: false,
+          etapa,
+          erro: "Não foi possível verificar notícias já publicadas.",
+        },
         { status: 500 },
       );
     }
@@ -327,7 +367,9 @@ export async function POST(request: Request) {
     const lote = filaNovas.slice(0, LIMITE_POR_EXECUCAO);
 
     if (lote.length === 0) {
-      return Response.json({
+      return NextResponse.json({
+        ok: true,
+        etapa,
         success: true,
         encontradas: 0,
         reescritas_e_salvas: 0,
@@ -335,6 +377,7 @@ export async function POST(request: Request) {
       });
     }
 
+    etapa = "gemini";
     const noticiasParaSalvar = [];
     let falhasNaReescrita = 0;
 
@@ -362,6 +405,7 @@ export async function POST(request: Request) {
 
     let inseridas = 0;
     if (noticiasParaSalvar.length > 0) {
+      etapa = "salvar_supabase";
       const { data, error } = await supabase
         .from("noticias")
         .upsert(noticiasParaSalvar, {
@@ -372,8 +416,10 @@ export async function POST(request: Request) {
 
       if (error) {
         console.error("Erro ao salvar notícias no Supabase:", error);
-        return Response.json(
+        return NextResponse.json(
           {
+            ok: false,
+            etapa,
             erro:
               error.code === "PGRST204" || error.code === "42P10"
                 ? "Aplique a migration que adiciona link_original à tabela noticias."
@@ -387,8 +433,10 @@ export async function POST(request: Request) {
     }
 
     if (falhasNaReescrita > 0) {
-      return Response.json(
+      return NextResponse.json(
         {
+          ok: false,
+          etapa,
           success: false,
           encontradas: filaNovas.length,
           reescritas_e_salvas: inseridas,
@@ -399,16 +447,19 @@ export async function POST(request: Request) {
       );
     }
 
-    return Response.json({
+    return NextResponse.json({
+      ok: true,
+      etapa,
       success: true,
       encontradas: filaNovas.length,
       reescritas_e_salvas: inseridas,
       fontesComErro,
     });
-  } catch (error) {
-    console.error("Erro inesperado ao atualizar notícias:", error);
-    return Response.json(
-      { erro: "Ocorreu um erro inesperado ao atualizar notícias." },
+  } catch (err: unknown) {
+    const mensagem = err instanceof Error ? err.message : String(err);
+    console.error("Erro inesperado ao atualizar notícias:", err);
+    return NextResponse.json(
+      { ok: false, etapa, erro: mensagem },
       { status: 500 },
     );
   }
