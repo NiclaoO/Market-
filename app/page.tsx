@@ -118,7 +118,7 @@ function LinkNoticia({
   ariaLabel?: string;
   children: ReactNode;
 }) {
-  const linkExterno = noticia.linkExterno ?? noticia.link_original;
+  const linkExterno = noticia.linkExterno;
 
   if (linkExterno) {
     return (
@@ -136,7 +136,7 @@ function LinkNoticia({
 
   return (
     <Link
-      href={`/noticia/${noticia.id}`}
+      href={`/artigo/${encodeURIComponent(String(noticia.id))}`}
       aria-label={ariaLabel}
       className={className}
     >

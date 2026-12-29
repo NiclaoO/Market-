@@ -1,5 +1,57 @@
 @import "tailwindcss";
 
+.quill-dark .ql-toolbar.ql-snow {
+  border: none;
+  border-bottom: 1px solid #1e293b;
+  background: #111827;
+  padding: 12px;
+}
+
+.quill-dark .ql-container.ql-snow {
+  min-height: 420px;
+  border: none;
+  color: #e2e8f0;
+  font-size: 16px;
+}
+
+.quill-dark .ql-editor {
+  min-height: 420px;
+  padding: 20px;
+  line-height: 1.7;
+}
+
+.quill-dark .ql-editor.ql-blank::before {
+  color: #475569;
+  font-style: normal;
+}
+
+.quill-dark .ql-stroke {
+  stroke: #94a3b8;
+}
+
+.quill-dark .ql-fill {
+  fill: #94a3b8;
+}
+
+.quill-dark .ql-picker {
+  color: #94a3b8;
+}
+
+.quill-dark .ql-picker-options {
+  border-color: #1e293b;
+  background: #111827;
+}
+
+.quill-dark button:hover .ql-stroke,
+.quill-dark .ql-active .ql-stroke {
+  stroke: #fbbf24;
+}
+
+.quill-dark button:hover .ql-fill,
+.quill-dark .ql-active .ql-fill {
+  fill: #fbbf24;
+}
+
 .ticker-faixa {
   animation: ticker-loop 45s linear infinite;
 }

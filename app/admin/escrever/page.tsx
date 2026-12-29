@@ -1,8 +1,33 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useState, type FormEvent } from "react";
+import DOMPurify from "dompurify";
+import "react-quill-new/dist/quill.snow.css";
 import { supabase } from "../../../supabaseClient";
+
+const ReactQuill = dynamic(() => import("react-quill-new"), { ssr: false });
+
+const editorModules = {
+  toolbar: [
+    [{ header: [1, 2, 3, false] }],
+    ["bold", "italic", "underline", "strike"],
+    [{ list: "ordered" }, { list: "bullet" }],
+    ["blockquote", "link"],
+    ["clean"],
+  ],
+};
+
+const categorias = [
+  "Exclusivo",
+  "Mercados",
+  "Política",
+  "Economia",
+  "Tecnologia",
+  "Cripto",
+  "Mundo",
+];
 
 function urlImagemValida(valor: string): boolean {
   try {
@@ -13,31 +38,16 @@ function urlImagemValida(valor: string): boolean {
   }
 }
 
-function formatarConteudo(conteudo: string): string {
-  return conteudo
-    .split(/\r?\n/)
-    .map((paragrafo) => paragrafo.trim())
-    .filter(Boolean)
-    .map(
-      (paragrafo) =>
-        `<p>${paragrafo
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;")
-          .replace(/"/g, "&quot;")
-          .replace(/'/g, "&#39;")}</p>`,
-    )
-    .join("\n");
-}
-
 export default function EscreverArtigo() {
   const [titulo, setTitulo] = useState("");
   const [imagem, setImagem] = useState("");
+  const [categoria, setCategoria] = useState("Exclusivo");
   const [conteudo, setConteudo] = useState("");
   const [status, setStatus] = useState("");
   const [erro, setErro] = useState(false);
   const [publicando, setPublicando] = useState(false);
   const [noticiaPublicada, setNoticiaPublicada] = useState<string | null>(null);
+  const [erroImagem, setErroImagem] = useState(false);
 
   async function publicar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
@@ -47,15 +57,21 @@ export default function EscreverArtigo() {
 
     const tituloLimpo = titulo.trim();
     const imagemLimpa = imagem.trim();
-    const conteudoLimpo = conteudo.trim();
+    const conteudoLimpo = DOMPurify.sanitize(conteudo, {
+      USE_PROFILES: { html: true },
+    });
+    const textoConteudo = new DOMParser()
+      .parseFromString(conteudoLimpo, "text/html")
+      .body.textContent?.replace(/\u00a0/g, " ")
+      .trim();
     if (
       !tituloLimpo ||
-      !conteudoLimpo ||
-      !urlImagemValida(imagemLimpa)
+      !textoConteudo ||
+      (imagemLimpa && !urlImagemValida(imagemLimpa))
     ) {
       setErro(true);
       setStatus(
-        "Informe o título, o conteúdo e uma URL de imagem HTTP ou HTTPS válida.",
+        "Informe o título e o conteúdo do artigo. Se incluir imagem, use uma URL HTTP ou HTTPS válida.",
       );
       return;
     }
@@ -68,10 +84,12 @@ export default function EscreverArtigo() {
         .from("noticias")
         .insert({
           titulo: tituloLimpo,
-          imagem: imagemLimpa,
-          categoria: "Exclusivo",
+          imagem:
+            imagemLimpa ||
+            "https://placehold.co/800x500/1e293b/ffffff?text=Exclusivo",
+          categoria,
           link_original: null,
-          texto_completo: formatarConteudo(conteudoLimpo),
+          texto_completo: conteudoLimpo,
         })
         .select("id")
         .single();
@@ -89,6 +107,7 @@ export default function EscreverArtigo() {
 
       setTitulo("");
       setImagem("");
+      setErroImagem(false);
       setConteudo("");
       setNoticiaPublicada(`/artigo/${encodeURIComponent(String(data.id))}`);
       setStatus("Artigo publicado com sucesso.");
@@ -102,105 +121,173 @@ export default function EscreverArtigo() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 px-4 py-10 text-white">
-      <section className="mx-auto max-w-2xl">
-        <Link
-          href="/"
-          className="mb-6 inline-block text-sm text-gray-400 transition-colors hover:text-white"
-        >
-          Voltar ao portal
-        </Link>
+    <div className="min-h-screen bg-[#070b14] text-slate-100">
+      <header className="sticky top-0 z-20 border-b border-slate-800/80 bg-[#070b14]/90 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+            <Link
+              href="/"
+              className="shrink-0 rounded-lg border border-slate-800 px-3 py-2 text-sm text-slate-400 transition hover:border-slate-700 hover:text-white"
+            >
+              ← Voltar ao portal
+            </Link>
+            <span className="hidden text-sm font-medium text-slate-500 sm:inline">
+              /
+            </span>
+            <h1 className="truncate text-sm font-semibold text-amber-400">
+              Novo Artigo
+            </h1>
+          </div>
 
-        <h1 className="mb-6 text-2xl font-bold text-yellow-500">
-          Publicar novo artigo
-        </h1>
+          <button
+            type="submit"
+            form="form-artigo"
+            disabled={publicando}
+            className="shrink-0 rounded-lg bg-amber-400 px-3 py-2 text-sm font-bold text-slate-950 transition hover:bg-amber-300 disabled:cursor-wait disabled:opacity-50 sm:px-5"
+          >
+            {publicando ? "Publicando..." : "Publicar no portal"}
+          </button>
+        </div>
+      </header>
 
-        <form
-          onSubmit={publicar}
-          className="flex flex-col gap-4 rounded-xl border border-slate-800 bg-slate-900 p-6"
-        >
-          <label htmlFor="titulo" className="text-sm font-semibold">
-            Título
+      <form
+        id="form-artigo"
+        onSubmit={publicar}
+        className="mx-auto grid max-w-6xl grid-cols-1 gap-8 px-4 py-8 sm:px-6 lg:grid-cols-3"
+      >
+        <div className="space-y-6 lg:col-span-2">
+          {status && (
+            <div
+              role={erro ? "alert" : "status"}
+              className={`rounded-lg border px-4 py-3 text-sm font-medium ${
+                erro
+                  ? "border-red-500/30 bg-red-500/10 text-red-400"
+                  : status === "Artigo publicado com sucesso."
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                    : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+              }`}
+            >
+              {status}
+            </div>
+          )}
+
+          {noticiaPublicada && (
+            <Link
+              href={noticiaPublicada}
+              className="inline-block text-sm text-amber-400 hover:underline"
+            >
+              Ver artigo publicado
+            </Link>
+          )}
+
+          <label htmlFor="titulo" className="sr-only">
+            Título do artigo
           </label>
           <input
             id="titulo"
+            type="text"
             value={titulo}
             onChange={(evento) => setTitulo(evento.target.value)}
             maxLength={300}
             autoComplete="off"
-            placeholder="Título do artigo"
+            placeholder="Digite o título da notícia..."
             required
             disabled={publicando}
-            className="rounded border border-slate-700 bg-slate-950 p-3 text-white outline-none focus:border-yellow-500 disabled:opacity-60"
+            className="w-full border-b border-slate-800 bg-transparent pb-4 text-3xl font-extrabold tracking-tight text-white outline-none placeholder:text-slate-600 focus:border-amber-400 disabled:opacity-60 sm:text-4xl"
           />
 
-          <label htmlFor="imagem" className="text-sm font-semibold">
-            URL da imagem de capa
-          </label>
-          <input
-            id="imagem"
-            type="url"
-            inputMode="url"
-            value={imagem}
-            onChange={(evento) => setImagem(evento.target.value)}
-            placeholder="https://exemplo.com/imagem.jpg"
-            required
-            disabled={publicando}
-            className="rounded border border-slate-700 bg-slate-950 p-3 text-white outline-none focus:border-yellow-500 disabled:opacity-60"
-          />
-
-          <label htmlFor="conteudo" className="text-sm font-semibold">
+          <label htmlFor="conteudo" className="sr-only">
             Texto do artigo
           </label>
-          <textarea
-            id="conteudo"
-            value={conteudo}
-            onChange={(evento) => setConteudo(evento.target.value)}
-            maxLength={50000}
-            placeholder="Escreva o texto da notícia aqui. Use Enter para separar os parágrafos."
-            required
-            disabled={publicando}
-            rows={14}
-            className="resize-y rounded border border-slate-700 bg-slate-950 p-3 text-white outline-none focus:border-yellow-500 disabled:opacity-60"
-          />
-
-          {urlImagemValida(imagem.trim()) && (
-            <img
-              src={imagem.trim()}
-              alt="Prévia da imagem de capa"
-              className="max-h-64 w-full rounded border border-slate-700 object-cover"
+          <div className="quill-dark overflow-hidden rounded-xl border border-slate-800 bg-[#0d1321]">
+            <ReactQuill
+              id="conteudo"
+              theme="snow"
+              value={conteudo}
+              onChange={setConteudo}
+              modules={editorModules}
+              readOnly={publicando}
+              placeholder="Escreva o corpo da notícia aqui..."
             />
-          )}
+          </div>
+        </div>
 
-          <button
-            type="submit"
-            disabled={publicando}
-            className="mt-2 rounded bg-yellow-500 p-3 font-bold text-slate-950 transition-colors hover:bg-yellow-400 disabled:cursor-wait disabled:opacity-60"
-          >
-            {publicando ? "Publicando..." : "Publicar no portal"}
-          </button>
-        </form>
+        <aside className="space-y-6 lg:sticky lg:top-24 lg:self-start">
+          <div className="space-y-5 rounded-xl border border-slate-800 bg-[#0d1321] p-5">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+              Configurações
+            </h2>
 
-        {status && (
-          <p
-            role={erro ? "alert" : "status"}
-            className={`mt-5 font-semibold ${
-              erro ? "text-red-400" : "text-gray-300"
-            }`}
-          >
-            {status}
-          </p>
-        )}
+            <div>
+              <label
+                htmlFor="categoria"
+                className="mb-2 block text-xs font-medium text-slate-400"
+              >
+                Categoria
+              </label>
+              <select
+                id="categoria"
+                value={categoria}
+                onChange={(evento) => setCategoria(evento.target.value)}
+                disabled={publicando}
+                className="w-full rounded-lg border border-slate-700 bg-[#070b14] px-3 py-2.5 text-sm text-white outline-none focus:border-amber-400 disabled:opacity-60"
+              >
+                {categorias.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-        {noticiaPublicada && (
-          <Link
-            href={noticiaPublicada}
-            className="mt-3 inline-block text-sm text-yellow-400 hover:underline"
-          >
-            Ver artigo publicado
-          </Link>
-        )}
-      </section>
-    </main>
+            <div>
+              <label
+                htmlFor="imagem"
+                className="mb-2 block text-xs font-medium text-slate-400"
+              >
+                URL da imagem de capa
+              </label>
+              <input
+                id="imagem"
+                type="url"
+                inputMode="url"
+                value={imagem}
+                onChange={(evento) => {
+                  setImagem(evento.target.value);
+                  setErroImagem(false);
+                }}
+                placeholder="https://exemplo.com/imagem.jpg"
+                disabled={publicando}
+                className="w-full rounded-lg border border-slate-700 bg-[#070b14] px-3 py-2.5 text-sm text-white outline-none placeholder:text-slate-600 focus:border-amber-400 disabled:opacity-60"
+              />
+            </div>
+
+            <div>
+              <span className="mb-2 block text-xs font-medium text-slate-400">
+                Pré-visualização da capa
+              </span>
+              <div className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg border border-dashed border-slate-700 bg-[#070b14]">
+                {imagem.trim() && urlImagemValida(imagem.trim()) && !erroImagem ? (
+                  <img
+                    src={imagem.trim()}
+                    alt="Pré-visualização da imagem de capa"
+                    className="h-full w-full object-cover"
+                    onError={() => setErroImagem(true)}
+                  />
+                ) : (
+                  <span className="px-4 text-center text-xs text-slate-600">
+                    {erroImagem
+                      ? "Não foi possível carregar esta imagem."
+                      : imagem.trim()
+                        ? "Informe uma URL HTTP ou HTTPS válida."
+                        : "Cole uma URL acima para visualizar"}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        </aside>
+      </form>
+    </div>
   );
 }
