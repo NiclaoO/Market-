@@ -265,6 +265,121 @@ export async function POST(request: Request) {
       });
     }
 
+    // PARADAS_AUTO_INICIO (remover depois de corrigir o 502)
+    const _parada = searchParams.get("etapa");
+    if (_parada) {
+      let _atual = "imports";
+      try {
+        const { default: _Parser } = await import("rss-parser");
+        const { createClient: _createClient } = await import(
+          "@supabase/supabase-js"
+        );
+        const { GoogleGenAI: _GoogleGenAI } = await import("@google/genai");
+        if (_parada === "imports") {
+          return NextResponse.json({ ok: true, etapa: _atual });
+        }
+
+        if (_parada === "rss") {
+          _atual = "rss";
+          const _parser = new _Parser({ timeout: 4000 });
+          const _feed = await _parser.parseURL(
+            "https://cryptoslate.com/feed/",
+          );
+          return NextResponse.json({
+            ok: true,
+            etapa: _atual,
+            itens: _feed.items?.length ?? 0,
+          });
+        }
+
+        const _supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+        const _supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+        const _geminiApiKey = process.env.GEMINI_API_KEY;
+
+        if (_parada === "supabase") {
+          _atual = "supabase";
+          if (!_supabaseUrl || !_supabaseKey) {
+            return NextResponse.json(
+              {
+                ok: false,
+                etapa: _atual,
+                erro: "Variáveis do Supabase não configuradas.",
+              },
+              { status: 503 },
+            );
+          }
+          const _supabase = _createClient(_supabaseUrl, _supabaseKey);
+          const { error: _dbErr } = await _supabase
+            .from("noticias")
+            .select("id")
+            .limit(1);
+          return NextResponse.json(
+            {
+              ok: !_dbErr,
+              etapa: _atual,
+              erro: _dbErr?.message ?? null,
+            },
+            { status: _dbErr ? 500 : 200 },
+          );
+        }
+
+        if (_parada === "gemini") {
+          _atual = "gemini";
+          if (!_geminiApiKey) {
+            return NextResponse.json(
+              {
+                ok: false,
+                etapa: _atual,
+                erro: "GEMINI_API_KEY não configurada.",
+              },
+              { status: 503 },
+            );
+          }
+          const _ai = new _GoogleGenAI({ apiKey: _geminiApiKey });
+          const _response = await _ai.models.generateContent({
+            model: "gemini-2.5-flash-lite",
+            contents: 'Responda apenas {"ok":true}',
+            config: { responseMimeType: "application/json" },
+          });
+          return NextResponse.json({
+            ok: true,
+            etapa: _atual,
+            texto: _response.text ?? null,
+          });
+        }
+
+        if (_parada === "clientes") {
+          _atual = "clientes";
+          if (!_supabaseUrl || !_supabaseKey || !_geminiApiKey) {
+            return NextResponse.json(
+              {
+                ok: false,
+                etapa: _atual,
+                erro: "Variáveis do Supabase e Gemini não configuradas.",
+              },
+              { status: 503 },
+            );
+          }
+          new _Parser({ timeout: 4000 });
+          _createClient(_supabaseUrl, _supabaseKey);
+          new _GoogleGenAI({ apiKey: _geminiApiKey });
+          return NextResponse.json({ ok: true, etapa: _atual });
+        }
+
+        return NextResponse.json(
+          { ok: false, erro: "Etapa desconhecida." },
+          { status: 400 },
+        );
+      } catch (_err: unknown) {
+        const _msg = _err instanceof Error ? _err.message : String(_err);
+        return NextResponse.json(
+          { ok: false, etapa: _atual, erro: _msg },
+          { status: 500 },
+        );
+      }
+    }
+    // PARADAS_AUTO_FIM
+
     const teste = searchParams.get("teste");
     if (teste === "rss") {
       etapa = "teste_rss";
