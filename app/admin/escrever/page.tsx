@@ -137,6 +137,12 @@ export default function EscreverArtigo() {
             <h1 className="truncate text-sm font-semibold text-amber-400">
               Novo Artigo
             </h1>
+            <Link
+              href="/admin/painel"
+              className="hidden rounded-lg border border-slate-800 px-3 py-2 text-sm text-slate-400 transition hover:border-slate-700 hover:text-white sm:inline-block"
+            >
+              ⚙️ Painel
+            </Link>
           </div>
 
           <button

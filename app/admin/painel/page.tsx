@@ -1,0 +1,704 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { supabase } from "../../../supabaseClient";
+
+// Painel de automação (Fase A): feeds, configuração de IA,
+// prompts por categoria, autores por categoria e o switch Site Ativo.
+
+type ConfigPainel = {
+  site_ativo: boolean;
+  ia_provedor: string;
+  ia_modelo: string;
+  temperatura: number;
+  tokens_max: number;
+  palavras_min: number;
+  intervalo_min: number;
+  prompt_geral: string | null;
+};
+
+type FeedPainel = {
+  id: string;
+  nome: string;
+  url: string;
+  categoria: string;
+  ativo: boolean;
+};
+
+type PromptPainel = { categoria: string; prompt: string };
+type AutorPainel = { categoria: string; autor: string };
+type ImagemPainel = { id: string; categoria: string; url: string };
+
+const CATEGORIAS = [
+  "Mercados",
+  "Economia",
+  "Política",
+  "Tecnologia",
+  "Cripto",
+  "Mundo",
+  "Geral",
+];
+
+const CONFIG_PADRAO: ConfigPainel = {
+  site_ativo: true,
+  ia_provedor: "gemini",
+  ia_modelo: "gemini-3.5-flash-lite",
+  temperatura: 0.6,
+  tokens_max: 4096,
+  palavras_min: 50,
+  intervalo_min: 30,
+  prompt_geral: null,
+};
+
+type Aba = "feeds" | "ia" | "prompts" | "autores" | "imagens";
+
+export default function PainelAutomacao() {
+  const [aba, setAba] = useState<Aba>("feeds");
+  const [config, setConfig] = useState<ConfigPainel>(CONFIG_PADRAO);
+  const [feeds, setFeeds] = useState<FeedPainel[]>([]);
+  const [prompts, setPrompts] = useState<PromptPainel[]>([]);
+  const [autores, setAutores] = useState<AutorPainel[]>([]);
+  const [imagens, setImagens] = useState<ImagemPainel[]>([]);
+  const [tabelasOk, setTabelasOk] = useState<boolean | null>(null);
+  const [status, setStatus] = useState("");
+  const [erro, setErro] = useState(false);
+  const [carregando, setCarregando] = useState(true);
+
+  // Novo feed
+  const [novoNome, setNovoNome] = useState("");
+  const [novoUrl, setNovoUrl] = useState("");
+  const [novaCategoria, setNovaCategoria] = useState("Mercados");
+
+  const carregarTudo = useCallback(async () => {
+    setCarregando(true);
+    try {
+      const { data: linhaConfig, error: erroConfig } = await supabase
+        .from("painel_config")
+        .select("*")
+        .eq("id", 1)
+        .maybeSingle();
+
+      if (erroConfig && erroConfig.code === "42P01") {
+        setTabelasOk(false);
+        return;
+      }
+      if (erroConfig) throw erroConfig;
+      if (linhaConfig) setConfig(linhaConfig as ConfigPainel);
+      setTabelasOk(true);
+
+      const [feedsRes, promptsRes, autoresRes, imagensRes] = await Promise.all([
+        supabase
+          .from("painel_feeds")
+          .select("*")
+          .order("criado_em", { ascending: true }),
+        supabase.from("painel_prompts").select("*"),
+        supabase.from("painel_autores").select("*"),
+        supabase
+          .from("painel_imagens")
+          .select("*")
+          .order("criado_em", { ascending: true }),
+      ]);
+      if (feedsRes.error) throw feedsRes.error;
+      setFeeds((feedsRes.data ?? []) as FeedPainel[]);
+      setPrompts((promptsRes.data ?? []) as PromptPainel[]);
+      setAutores((autoresRes.data ?? []) as AutorPainel[]);
+      setImagens((imagensRes.data ?? []) as ImagemPainel[]);
+    } catch (error) {
+      console.error("Erro ao carregar o painel:", error);
+      setErro(true);
+      setStatus("Não foi possível carregar o painel.");
+    } finally {
+      setCarregando(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void carregarTudo();
+  }, [carregarTudo]);
+
+  async function salvarConfig(prox: Partial<ConfigPainel>) {
+    const atual = { ...config, ...prox };
+    setConfig(atual);
+    const { error } = await supabase
+      .from("painel_config")
+      .upsert({ id: 1, ...atual, atualizado_em: new Date().toISOString() });
+    setErro(Boolean(error));
+    setStatus(error ? `Erro: ${error.message}` : "Configuração salva.");
+  }
+
+  async function alternarSiteAtivo() {
+    await salvarConfig({ site_ativo: !config.site_ativo });
+  }
+
+  async function adicionarFeed(evento: React.FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    const { error } = await supabase.from("painel_feeds").insert({
+      nome: novoNome.trim(),
+      url: novoUrl.trim(),
+      categoria: novaCategoria,
+      ativo: true,
+    });
+    if (error) {
+      setErro(true);
+      setStatus(`Erro ao adicionar feed: ${error.message}`);
+      return;
+    }
+    setNovoNome("");
+    setNovoUrl("");
+    setErro(false);
+    setStatus("Feed adicionado.");
+    void carregarTudo();
+  }
+
+  async function alternarFeed(feed: FeedPainel) {
+    await supabase
+      .from("painel_feeds")
+      .update({ ativo: !feed.ativo })
+      .eq("id", feed.id);
+    void carregarTudo();
+  }
+
+  async function removerFeed(feed: FeedPainel) {
+    if (!confirm(`Remover o feed "${feed.nome}"?`)) return;
+    await supabase.from("painel_feeds").delete().eq("id", feed.id);
+    void carregarTudo();
+  }
+
+  async function salvarPrompt(categoria: string, texto: string) {
+    const { error } = await supabase
+      .from("painel_prompts")
+      .upsert({ categoria, prompt: texto, atualizado_em: new Date().toISOString() });
+    setErro(Boolean(error));
+    setStatus(error ? `Erro: ${error.message}` : `Prompt de ${categoria} salvo.`);
+  }
+
+  async function salvarAutor(categoria: string, texto: string) {
+    const { error } = await supabase
+      .from("painel_autores")
+      .upsert({ categoria, autor: texto, atualizado_em: new Date().toISOString() });
+    setErro(Boolean(error));
+    setStatus(error ? `Erro: ${error.message}` : `Autor de ${categoria} salvo.`);
+  }
+
+  async function adicionarImagem(evento: React.FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    const formulario = evento.currentTarget;
+    const dados = new FormData(formulario);
+    const url = String(dados.get("url") ?? "").trim();
+    const categoria = String(dados.get("categoria") ?? "Geral");
+    try {
+      new URL(url);
+    } catch {
+      setErro(true);
+      setStatus("Informe uma URL válida para a imagem.");
+      return;
+    }
+    const { error } = await supabase
+      .from("painel_imagens")
+      .insert({ categoria, url });
+    if (error) {
+      setErro(true);
+      setStatus(`Erro ao adicionar imagem: ${error.message}`);
+      return;
+    }
+    setErro(false);
+    setStatus("Imagem adicionada ao pool.");
+    formulario.reset();
+    void carregarTudo();
+  }
+
+  async function removerImagem(imagem: ImagemPainel) {
+    if (!confirm("Remover esta imagem do pool?")) return;
+    await supabase.from("painel_imagens").delete().eq("id", imagem.id);
+    void carregarTudo();
+  }
+
+  if (carregando) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#070b14] text-slate-400">
+        Carregando painel...
+      </main>
+    );
+  }
+
+  if (tabelasOk === false) {
+    return (
+      <main className="mx-auto max-w-2xl bg-[#070b14] px-4 py-16 text-slate-100">
+        <h1 className="text-2xl font-bold text-amber-400">Painel de Automação</h1>
+        <div className="mt-6 rounded-xl border border-amber-500/30 bg-amber-500/10 p-5 text-sm text-amber-200">
+          As tabelas do painel ainda não existem no Supabase. Aplique a
+          migration <code className="font-mono">20261230090000_painel_automacao.sql</code>{" "}
+          no SQL Editor do Supabase e recarregue esta página.
+        </div>
+        <Link href="/admin/escrever" className="mt-6 inline-block text-amber-400 hover:underline">
+          ← Voltar ao editor
+        </Link>
+      </main>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#070b14] text-slate-100">
+      <header className="sticky top-0 z-20 border-b border-slate-800/80 bg-[#070b14]/90 backdrop-blur">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/admin/escrever"
+              className="rounded-lg border border-slate-800 px-3 py-2 text-sm text-slate-400 transition hover:border-slate-700 hover:text-white"
+            >
+              ← Editor
+            </Link>
+            <h1 className="text-sm font-semibold text-amber-400">
+              Painel de Automação
+            </h1>
+          </div>
+
+          <button
+            type="button"
+            onClick={alternarSiteAtivo}
+            className={`rounded-lg px-4 py-2 text-sm font-bold transition ${
+              config.site_ativo
+                ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/40 hover:bg-emerald-500/25"
+                : "bg-red-500/15 text-red-400 border border-red-500/40 hover:bg-red-500/25"
+            }`}
+          >
+            Site Ativo: {config.site_ativo ? "LIGADO" : "PAUSADO"}
+          </button>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
+        {status && (
+          <div
+            role={erro ? "alert" : "status"}
+            className={`mb-5 rounded-lg border px-4 py-3 text-sm font-medium ${
+              erro
+                ? "border-red-500/30 bg-red-500/10 text-red-400"
+                : "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+            }`}
+          >
+            {status}
+          </div>
+        )}
+
+        <nav className="mb-6 flex flex-wrap gap-2">
+          {(
+            [
+              ["feeds", "Feeds"],
+              ["ia", "Configurações de IA"],
+              ["prompts", "Prompts por categoria"],
+              ["autores", "Autores"],
+              ["imagens", "Imagens"],
+            ] as [Aba, string][]
+          ).map(([id, rotulo]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setAba(id)}
+              className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
+                aba === id
+                  ? "bg-amber-400 text-slate-950"
+                  : "border border-slate-800 text-slate-400 hover:border-slate-700 hover:text-white"
+              }`}
+            >
+              {rotulo}
+            </button>
+          ))}
+        </nav>
+
+        {aba === "feeds" && (
+          <section className="space-y-6">
+            <form
+              onSubmit={adicionarFeed}
+              className="rounded-xl border border-slate-800 bg-[#0d1321] p-5"
+            >
+              <h2 className="mb-4 text-xs font-bold uppercase tracking-wider text-slate-400">
+                Adicionar feed RSS
+              </h2>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <input
+                  value={novoNome}
+                  onChange={(e) => setNovoNome(e.target.value)}
+                  placeholder="Nome (ex.: Investing.com)"
+                  required
+                  className="rounded-lg border border-slate-700 bg-[#070b14] px-3 py-2.5 text-sm text-white outline-none focus:border-amber-400"
+                />
+                <select
+                  value={novaCategoria}
+                  onChange={(e) => setNovaCategoria(e.target.value)}
+                  className="rounded-lg border border-slate-700 bg-[#070b14] px-3 py-2.5 text-sm text-white outline-none focus:border-amber-400"
+                >
+                  {CATEGORIAS.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  value={novoUrl}
+                  onChange={(e) => setNovoUrl(e.target.value)}
+                  placeholder="https://exemplo.com/feed.xml"
+                  type="url"
+                  required
+                  className="rounded-lg border border-slate-700 bg-[#070b14] px-3 py-2.5 text-sm text-white outline-none focus:border-amber-400 sm:col-span-2"
+                />
+              </div>
+              <button
+                type="submit"
+                className="mt-4 rounded-lg bg-amber-400 px-5 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-amber-300"
+              >
+                Adicionar feed
+              </button>
+            </form>
+
+            <div className="rounded-xl border border-slate-800 bg-[#0d1321] p-5">
+              <h2 className="mb-4 text-xs font-bold uppercase tracking-wider text-slate-400">
+                Feeds ativos ({feeds.filter((f) => f.ativo).length})
+              </h2>
+              {feeds.length === 0 ? (
+                <p className="text-sm text-slate-500">
+                  Nenhum feed cadastrado — o painel usa os feeds padrão.
+                </p>
+              ) : (
+                <ul className="divide-y divide-slate-800">
+                  {feeds.map((feed) => (
+                    <li
+                      key={feed.id}
+                      className="flex flex-wrap items-center justify-between gap-3 py-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-white">
+                          {feed.nome}{" "}
+                          <span className="ml-2 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-400">
+                            {feed.categoria}
+                          </span>
+                        </p>
+                        <p className="truncate text-xs text-slate-500">
+                          {feed.url}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => alternarFeed(feed)}
+                          className={`rounded px-3 py-1.5 text-xs font-bold ${
+                            feed.ativo
+                              ? "bg-emerald-500/15 text-emerald-400"
+                              : "bg-slate-800 text-slate-400"
+                          }`}
+                        >
+                          {feed.ativo ? "Ativo" : "Pausado"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removerFeed(feed)}
+                          className="rounded bg-red-500/15 px-3 py-1.5 text-xs font-bold text-red-400"
+                        >
+                          Remover
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
+        )}
+
+        {aba === "ia" && (
+          <section className="rounded-xl border border-slate-800 bg-[#0d1321] p-5">
+            <h2 className="mb-5 text-xs font-bold uppercase tracking-wider text-slate-400">
+              Provedor e parâmetros da IA
+            </h2>
+            <div className="grid gap-5 sm:grid-cols-2">
+              <label className="block text-sm">
+                <span className="mb-1.5 block text-slate-400">Provedor</span>
+                <select
+                  value={config.ia_provedor}
+                  onChange={(e) => void salvarConfig({ ia_provedor: e.target.value })}
+                  className="w-full rounded-lg border border-slate-700 bg-[#070b14] px-3 py-2.5 text-white outline-none focus:border-amber-400"
+                >
+                  <option value="gemini">Google Gemini</option>
+                  <option value="openai" disabled>
+                    OpenAI (em breve)
+                  </option>
+                  <option value="anthropic" disabled>
+                    Anthropic (em breve)
+                  </option>
+                </select>
+              </label>
+
+              <label className="block text-sm">
+                <span className="mb-1.5 block text-slate-400">Modelo</span>
+                <input
+                  value={config.ia_modelo}
+                  onChange={(e) => setConfig({ ...config, ia_modelo: e.target.value })}
+                  onBlur={(e) => void salvarConfig({ ia_modelo: e.target.value })}
+                  className="w-full rounded-lg border border-slate-700 bg-[#070b14] px-3 py-2.5 text-white outline-none focus:border-amber-400"
+                />
+              </label>
+
+              <label className="block text-sm">
+                <span className="mb-1.5 block text-slate-400">
+                  Temperatura (0 conservador — 2 criativo): {config.temperatura}
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={2}
+                  step={0.1}
+                  value={config.temperatura}
+                  onChange={(e) =>
+                    setConfig({ ...config, temperatura: Number(e.target.value) })
+                  }
+                  onMouseUp={(e) =>
+                    void salvarConfig({ temperatura: Number(e.currentTarget.value) })
+                  }
+                  className="w-full accent-amber-400"
+                />
+              </label>
+
+              <label className="block text-sm">
+                <span className="mb-1.5 block text-slate-400">Tokens máximos</span>
+                <input
+                  type="number"
+                  min={256}
+                  max={32000}
+                  value={config.tokens_max}
+                  onChange={(e) =>
+                    setConfig({ ...config, tokens_max: Number(e.target.value) })
+                  }
+                  onBlur={(e) => void salvarConfig({ tokens_max: Number(e.target.value) })}
+                  className="w-full rounded-lg border border-slate-700 bg-[#070b14] px-3 py-2.5 text-white outline-none focus:border-amber-400"
+                />
+              </label>
+
+              <label className="block text-sm">
+                <span className="mb-1.5 block text-slate-400">Palavras mínimas</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={5000}
+                  value={config.palavras_min}
+                  onChange={(e) =>
+                    setConfig({ ...config, palavras_min: Number(e.target.value) })
+                  }
+                  onBlur={(e) => void salvarConfig({ palavras_min: Number(e.target.value) })}
+                  className="w-full rounded-lg border border-slate-700 bg-[#070b14] px-3 py-2.5 text-white outline-none focus:border-amber-400"
+                />
+              </label>
+
+              <label className="block text-sm">
+                <span className="mb-1.5 block text-slate-400">
+                  Intervalo de verificação (min)
+                </span>
+                <input
+                  type="number"
+                  min={5}
+                  max={1440}
+                  value={config.intervalo_min}
+                  onChange={(e) =>
+                    setConfig({ ...config, intervalo_min: Number(e.target.value) })
+                  }
+                  onBlur={(e) =>
+                    void salvarConfig({ intervalo_min: Number(e.target.value) })
+                  }
+                  className="w-full rounded-lg border border-slate-700 bg-[#070b14] px-3 py-2.5 text-white outline-none focus:border-amber-400"
+                />
+              </label>
+            </div>
+
+            <label className="mt-5 block text-sm">
+              <span className="mb-1.5 block text-slate-400">
+                Prompt geral (instruções para todos os artigos)
+              </span>
+              <textarea
+                rows={5}
+                value={config.prompt_geral ?? ""}
+                onChange={(e) =>
+                  setConfig({ ...config, prompt_geral: e.target.value || null })
+                }
+                onBlur={(e) =>
+                  void salvarConfig({ prompt_geral: e.target.value || null })
+                }
+                placeholder="Ex.: Escreva em português do Brasil, tom analítico, sem sensacionalismo..."
+                className="w-full rounded-lg border border-slate-700 bg-[#070b14] px-3 py-2.5 text-sm text-white outline-none focus:border-amber-400"
+              />
+            </label>
+          </section>
+        )}
+
+        {aba === "prompts" && (
+          <section className="space-y-4">
+            <p className="text-sm text-slate-500">
+              Instruções específicas por editoria. Deixe vazio para usar o prompt
+              padrão do sistema.
+            </p>
+            {CATEGORIAS.map((categoria) => {
+              const existente =
+                prompts.find((p) => p.categoria === categoria)?.prompt ?? "";
+              return (
+                <PromptEditor
+                  key={categoria}
+                  rotulo={categoria}
+                  valorPadrao={existente}
+                  onSalvar={(texto) => salvarPrompt(categoria, texto)}
+                />
+              );
+            })}
+          </section>
+        )}
+
+        {aba === "autores" && (
+          <section className="space-y-4">
+            <p className="text-sm text-slate-500">
+              Autor responsável por cada editoria (será exibido no artigo quando a
+              coluna de autor for implementada).
+            </p>
+            {CATEGORIAS.map((categoria) => {
+              const existente =
+                autores.find((a) => a.categoria === categoria)?.autor ?? "";
+              return (
+                <PromptEditor
+                  key={categoria}
+                  rotulo={categoria}
+                  valorPadrao={existente}
+                  placeholder="Nome do autor"
+                  onSalvar={(texto) => salvarAutor(categoria, texto)}
+                />
+              );
+            })}
+          </section>
+        )}
+
+        {aba === "imagens" && (
+          <section className="space-y-6">
+            <p className="text-sm text-slate-500">
+              Pool de imagens: quando um feed não traz imagem, o painel usa uma
+              aleatória da categoria com o crédito &quot;Imagem
+              ilustrativa&quot;.
+            </p>
+
+            <form
+              onSubmit={adicionarImagem}
+              className="rounded-xl border border-slate-800 bg-[#0d1321] p-5"
+            >
+              <h2 className="mb-4 text-xs font-bold uppercase tracking-wider text-slate-400">
+                Adicionar imagem ao pool
+              </h2>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <input
+                  name="url"
+                  type="url"
+                  required
+                  placeholder="https://exemplo.com/imagem.jpg"
+                  className="rounded-lg border border-slate-700 bg-[#070b14] px-3 py-2.5 text-sm text-white outline-none focus:border-amber-400 sm:col-span-2"
+                />
+                <select
+                  name="categoria"
+                  defaultValue="Geral"
+                  className="rounded-lg border border-slate-700 bg-[#070b14] px-3 py-2.5 text-sm text-white outline-none focus:border-amber-400"
+                >
+                  {CATEGORIAS.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-amber-400 px-5 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-amber-300"
+                >
+                  Adicionar
+                </button>
+              </div>
+            </form>
+
+            <div className="rounded-xl border border-slate-800 bg-[#0d1321] p-5">
+              <h2 className="mb-4 text-xs font-bold uppercase tracking-wider text-slate-400">
+                Imagens no pool ({imagens.length})
+              </h2>
+              {imagens.length === 0 ? (
+                <p className="text-sm text-slate-500">
+                  Pool vazio — itens sem imagem continuam sendo descartados.
+                </p>
+              ) : (
+                <ul className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                  {imagens.map((imagem) => (
+                    <li
+                      key={imagem.id}
+                      className="overflow-hidden rounded-lg border border-slate-800"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={imagem.url}
+                        alt={`Imagem ${imagem.categoria}`}
+                        className="h-24 w-full object-cover"
+                      />
+                      <div className="flex items-center justify-between gap-1 p-2">
+                        <span className="truncate text-[10px] font-bold uppercase text-slate-400">
+                          {imagem.categoria}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removerImagem(imagem)}
+                          className="shrink-0 rounded bg-red-500/15 px-2 py-1 text-[10px] font-bold text-red-400"
+                        >
+                          X
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PromptEditor({
+  rotulo,
+  valorPadrao,
+  placeholder,
+  onSalvar,
+}: {
+  rotulo: string;
+  valorPadrao: string;
+  placeholder?: string;
+  onSalvar: (texto: string) => void | Promise<void>;
+}) {
+  const [texto, setTexto] = useState(valorPadrao);
+  const [salvo, setSalvo] = useState(false);
+
+  return (
+    <div className="rounded-xl border border-slate-800 bg-[#0d1321] p-4">
+      <div className="mb-2 flex items-center justify-between">
+        <span className="text-xs font-bold uppercase tracking-wider text-amber-400">
+          {rotulo}
+        </span>
+        <button
+          type="button"
+          onClick={async () => {
+            await onSalvar(texto);
+            setSalvo(true);
+            setTimeout(() => setSalvo(false), 2000);
+          }}
+          className="rounded bg-slate-800 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-slate-700"
+        >
+          {salvo ? "Salvo ✓" : "Salvar"}
+        </button>
+      </div>
+      <textarea
+        rows={3}
+        value={texto}
+        placeholder={placeholder ?? "Deixe vazio para usar o prompt padrão."}
+        onChange={(e) => setTexto(e.target.value)}
+        className="w-full rounded-lg border border-slate-700 bg-[#070b14] px-3 py-2.5 text-sm text-white outline-none focus:border-amber-400"
+      />
+    </div>
+  );
+}

@@ -10,7 +10,7 @@
     "@google/genai": "^3.12.0",
     "@supabase/supabase-js": "^2.118.0",
     "dompurify": "^3.4.17",
-    "next": "latest",
+    "next": "^16.5.3",
     "react": "latest",
     "react-dom": "latest",
     "react-quill-new": "^3.8.3",
@@ -24,5 +24,8 @@
     "postcss": "^8.5.6",
     "tailwindcss": "^4.3.3",
     "typescript": "7.0.2"
+  },
+  "allowScripts": {
+    "protobufjs@7.6.6": true
   }
 }

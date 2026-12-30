@@ -117,6 +117,38 @@ export default function NoticiaPage() {
 
         {noticia && (
           <>
+            <script
+              type="application/ld+json"
+              dangerouslySetInnerHTML={{
+                __html: JSON.stringify({
+                  "@context": "https://schema.org",
+                  "@type": "NewsArticle",
+                  headline: noticia.titulo,
+                  image: [
+                    extrairImagem(
+                      noticia.imagem,
+                      noticia.resumo,
+                      noticia.texto_completo,
+                    ),
+                  ],
+                  datePublished: noticia.dataPublicacao ?? noticia.created_at,
+                  dateModified: noticia.dataPublicacao ?? noticia.created_at,
+                  author: {
+                    "@type": "Person",
+                    name: noticia.autor || "Redação Market Atlas",
+                  },
+                  publisher: {
+                    "@type": "NewsMediaOrganization",
+                    name: "Market Atlas",
+                    url: "https://marketatlasx.netlify.app",
+                  },
+                  mainEntityOfPage: {
+                    "@type": "WebPage",
+                    "@id": `https://marketatlasx.netlify.app/noticia/${noticia.id}`,
+                  },
+                }).replace(/</g, "\\u003c"),
+              }}
+            />
             <div className="mb-6">
               <span className="text-xs font-bold uppercase tracking-widest text-[#00D053]">
                 {noticia.categoria || "Notícias"}
