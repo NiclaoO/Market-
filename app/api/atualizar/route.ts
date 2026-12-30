@@ -370,6 +370,63 @@ export async function POST(request: Request) {
           return NextResponse.json({ ok: true, etapa: _atual });
         }
 
+        if (searchParams.get("etapa") === "gemini_direto") {
+          _atual = "gemini_direto";
+          const _apiKey = process.env.GEMINI_API_KEY ?? "";
+          if (!_apiKey) {
+            return NextResponse.json(
+              {
+                ok: false,
+                etapa: _atual,
+                erro: "GEMINI_API_KEY não configurada.",
+              },
+              { status: 503 },
+            );
+          }
+
+          const _resultados: Record<
+            string,
+            { status: number; body: string }
+          > = {};
+          for (const _modelo of [
+            "gemini-2.5-flash-lite",
+            "gemini-2.5-flash",
+          ]) {
+            const _res = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${_modelo}:generateContent`,
+              {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "x-goog-api-key": _apiKey,
+                },
+                body: JSON.stringify({
+                  contents: [{ parts: [{ text: 'Responda apenas {"ok":true}' }] }],
+                  generationConfig: { responseMimeType: "application/json" },
+                }),
+                signal: AbortSignal.timeout(8000),
+              },
+            );
+            _resultados[_modelo] = {
+              status: _res.status,
+              body: (await _res.text()).slice(0, 300),
+            };
+          }
+
+          const _ok = Object.values(_resultados).some(
+            ({ status }) => status >= 200 && status < 300,
+          );
+          return NextResponse.json(
+            {
+              ok: _ok,
+              etapa: _atual,
+              apiKeyConfigurada: Boolean(_apiKey),
+              resultados: _resultados,
+            },
+            { status: _ok ? 200 : 502 },
+          );
+        }
+
         return NextResponse.json(
           { ok: false, erro: "Etapa desconhecida." },
           { status: 400 },
