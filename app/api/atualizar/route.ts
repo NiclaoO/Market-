@@ -234,7 +234,7 @@ export async function POST(request: Request) {
   let etapa = "inicio";
   try {
     etapa = "auth";
-    const cronSecret = process.env.CRON_SECRET;
+    const cronSecret = process.env.CRON_SECRET?.trim();
     if (!cronSecret) {
       return NextResponse.json(
         { ok: false, etapa, erro: "CRON_SECRET nao configurado" },
@@ -242,10 +242,10 @@ export async function POST(request: Request) {
       );
     }
 
-    const authHeader = request.headers.get("authorization");
+    const authHeader = request.headers.get("authorization")?.trim();
     if (authHeader !== `Bearer ${cronSecret}`) {
       return NextResponse.json(
-        { ok: false, etapa, erro: "Nao autorizado" },
+        { ok: false, etapa, erro: "Nao autorizado (v2)" },
         { status: 401 },
       );
     }
