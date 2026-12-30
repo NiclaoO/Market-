@@ -2,9 +2,13 @@ import { GoogleGenAI } from "@google/genai";
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import Parser from "rss-parser";
-import { extrairImagem, imagemDisponivel } from "../../../lib/noticias";
+import {
+  categoriaCryptoSlate,
+  extrairImagem,
+  imagemDisponivel,
+} from "../../../lib/noticias";
 
-type CategoriaNoticia = "Mercados" | "Cripto";
+type CategoriaNoticia = "Mercados" | "Cripto" | "Tecnologia";
 
 type ItemRSS = Parser.Item & {
   "content:encoded"?: string;
@@ -467,7 +471,15 @@ export async function POST(request: Request) {
       ({ feedConfig, resultado }) =>
         resultado.items
           .slice(0, LIMITE_ITENS_POR_FEED)
-          .map((item) => formatarItem(item, feedConfig.categoria))
+          .map((item) => {
+            // Itens do CryptoSlate são classificados por palavra-chave no
+            // título (notícia de IA vira "Tecnologia", não "Cripto").
+            const categoria =
+              feedConfig.categoria === "Cripto" && item.title
+                ? categoriaCryptoSlate(item.title)
+                : feedConfig.categoria;
+            return formatarItem(item, categoria);
+          })
           .filter((item): item is ItemParaPublicar => item !== null),
     );
     const linksVistos = new Set<string>();
