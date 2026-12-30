@@ -245,7 +245,7 @@ export async function POST(request: Request) {
     const authHeader = request.headers.get("authorization")?.trim();
     if (authHeader !== `Bearer ${cronSecret}`) {
       return NextResponse.json(
-        { ok: false, etapa, erro: "Nao autorizado (v2)" },
+        { ok: false, etapa, erro: "Nao autorizado" },
         { status: 401 },
       );
     }
