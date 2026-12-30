@@ -77,3 +77,28 @@ export function imagemDisponivel(
     !/placehold\.co|placeholder\.com/i.test(imagem)
   );
 }
+
+export function normalizarTexto(texto: string): string {
+  return texto
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("pt-BR");
+}
+
+const PADRAO_CRIPTO =
+  /\b(bitcoin|btc|ethereum|eth|crypto|cripto|token|defi|nft|blockchain|solana|ripple|xrp|stablecoin|coinbase|binance|wallet|satoshi|dogecoin|doge|litecoin|etf)\b/i;
+
+const PADRAO_TECNOLOGIA =
+  /\b(openai|chatgpt|gpt|claude|anthropic|google|ai|llm|agents?|nvidia|chips?|deepseek|haiku|mistral|artificial intelligence|apple|microsoft)\b/i;
+
+// Classifica itens do feed do CryptoSlate por palavra-chave no título,
+// em vez de assumir "Cripto" para tudo (notícias de IA, por exemplo,
+// são de tecnologia e não de cripto).
+export function categoriaCryptoSlate(
+  titulo: string,
+): "Cripto" | "Tecnologia" {
+  if (PADRAO_CRIPTO.test(titulo)) return "Cripto";
+  if (PADRAO_TECNOLOGIA.test(titulo)) return "Tecnologia";
+  return "Cripto";
+}

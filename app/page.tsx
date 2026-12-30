@@ -15,6 +15,7 @@ type Noticia = {
   link_original?: string | null;
   linkExterno?: string;
   texto_completo?: string | null;
+  idioma?: string | null;
 };
 
 type CategoriaFiltro =
@@ -39,7 +40,8 @@ type NoticiaRSS = {
   titulo: string;
   link: string;
   imagem: string;
-  categoria: Exclude<CategoriaFiltro, "Todas">;
+  categoria: Exclude<CategoriaFiltro, "Todas"> | "Geral";
+  idioma?: "pt" | "en";
   data: string | null;
 };
 
@@ -142,6 +144,18 @@ function LinkNoticia({
     >
       {children}
     </Link>
+  );
+}
+
+// Indica que a notícia externa está em outro idioma (ex.: CryptoSlate
+// publica em inglês), para o leitor saber antes de clicar.
+function BadgeIdioma({ idioma }: { idioma?: string | null }) {
+  if (idioma !== "en") return null;
+
+  return (
+    <span className="ml-2 rounded bg-gray-700 px-1.5 py-0.5 text-[10px] font-bold text-gray-300">
+      EN
+    </span>
   );
 }
 
@@ -294,6 +308,7 @@ export default function Home() {
       categoria: noticia.categoria,
       imagem: noticia.imagem,
       linkExterno: noticia.link,
+      idioma: noticia.idioma,
     }),
   );
   const noticiasFiltradas = [
@@ -493,6 +508,7 @@ export default function Home() {
                   </div>
                   <span className="mb-2 block text-xs font-bold uppercase text-yellow-400">
                     {noticiaDestaque.categoria || "Destaque"}
+                    <BadgeIdioma idioma={noticiaDestaque.idioma} />
                   </span>
                   <h2 className="mb-3 text-3xl font-extrabold leading-tight text-white transition-colors group-hover:text-yellow-400 md:text-4xl">
                     {noticiaDestaque.titulo || "Título indisponível"}
@@ -527,6 +543,7 @@ export default function Home() {
                       </div>
                       <span className="mb-1 block text-[10px] font-bold uppercase text-yellow-400">
                         {noticia.categoria || "Notícia"}
+                        <BadgeIdioma idioma={noticia.idioma} />
                       </span>
                       <h3 className="mb-2 text-xl font-bold leading-tight text-white transition-colors group-hover:text-yellow-400">
                         {noticia.titulo || "Título indisponível"}
@@ -553,6 +570,7 @@ export default function Home() {
                       <div className="flex-1">
                         <span className="mb-1 block text-[10px] font-bold uppercase text-yellow-400">
                           {index + 1} {noticia.categoria || "Geral"}
+                          <BadgeIdioma idioma={noticia.idioma} />
                         </span>
                         <h3 className="text-sm font-bold leading-tight text-gray-200 transition-colors group-hover:text-white">
                           {noticia.titulo || "Título indisponível"}
@@ -616,6 +634,7 @@ export default function Home() {
                   <div>
                     <span className="text-xs font-bold uppercase tracking-wider text-yellow-400">
                       {noticia.categoria}
+                      <BadgeIdioma idioma={noticia.idioma} />
                     </span>
                     <h3 className="mb-4 mt-3 text-lg font-bold leading-snug text-white">
                       {noticia.titulo}

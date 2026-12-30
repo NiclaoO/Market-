@@ -1,5 +1,10 @@
 import Parser from "rss-parser";
-import { extrairImagem, imagemDisponivel } from "../../../lib/noticias";
+import {
+  categoriaCryptoSlate,
+  extrairImagem,
+  imagemDisponivel,
+  normalizarTexto,
+} from "../../../lib/noticias";
 
 // atualiza os feeds no máximo a cada 3 min; entre isso, serve o cache
 export const revalidate = 180;
@@ -10,7 +15,8 @@ type CategoriaNoticia =
   | "Economia"
   | "Tecnologia"
   | "Cripto"
-  | "Mundo";
+  | "Mundo"
+  | "Geral";
 
 type ItemRSS = Parser.Item & {
   "content:encoded"?: string;
@@ -28,6 +34,7 @@ type NoticiaRSS = {
   link: string;
   imagem: string;
   categoria: CategoriaNoticia;
+  idioma: "pt" | "en";
   data: string | null;
 };
 
@@ -51,6 +58,7 @@ const parser = new Parser<Record<string, unknown>, ItemRSS>({
 function formatarNoticia(
   item: ItemRSS,
   categoria: CategoriaNoticia,
+  idioma: "pt" | "en" = "pt",
 ): NoticiaRSS | null {
   const titulo = item.title?.trim();
   if (!titulo || !item.link) return null;
@@ -80,8 +88,52 @@ function formatarNoticia(
       "https://placehold.co/600x400/1e293b/ffffff?text=Sem+Imagem",
     ),
     categoria,
+    idioma,
     data: Number.isNaN(data) ? null : new Date(data).toISOString(),
   };
+}
+
+// Classifica notícias do g1 pela seção da URL, em vez de confiar na
+// editoria do feed (o feed de Política, por exemplo, traz matéria de
+// saúde e de trânsito). Fora do escopo do portal → "Geral".
+function categoriaG1(link: string): CategoriaNoticia | null {
+  const caminho = link.toLowerCase();
+
+  if (caminho.includes("/mundo/")) return "Mundo";
+  if (caminho.includes("/politica/")) return "Política";
+  if (
+    caminho.includes("/economia/") ||
+    caminho.includes("/carros/") ||
+    caminho.includes("/trabalho-e-carreira/") ||
+    caminho.includes("/concursos/") ||
+    caminho.includes("/loterias/") ||
+    caminho.includes("/agronegocios/") ||
+    caminho.includes("/educacao/") ||
+    caminho.includes("/financas/") ||
+    caminho.includes("/consumo/")
+  ) {
+    return "Economia";
+  }
+  if (caminho.includes("/tecnologia/") || caminho.includes("/ciencia/")) {
+    return "Tecnologia";
+  }
+  return null;
+}
+
+// Remove duplicatas por título normalizado e por link (o mesmo fato
+// publicado em versões diferentes, como "ao-vivo" e normal, gera dois
+// links com título idêntico). Preserva a ocorrência mais recente.
+function deduplicarNoticias(noticias: NoticiaRSS[]): NoticiaRSS[] {
+  const titulos = new Set<string>();
+  const links = new Set<string>();
+
+  return noticias.filter((noticia) => {
+    const titulo = normalizarTexto(noticia.titulo);
+    if (titulos.has(titulo) || links.has(noticia.link)) return false;
+    titulos.add(titulo);
+    links.add(noticia.link);
+    return true;
+  });
 }
 
 type ResultadoFeed = {
@@ -183,30 +235,39 @@ export async function GET() {
     );
   }
 
-  const noticias = [
-    ...infomoney.items
-      .map((item) => formatarNoticia(item, "Mercados"))
-      .filter((item) => item !== null && imagemDisponivel(item.imagem))
-      .slice(0, 10),
-    ...cryptoslate.items
-      .map((item) => formatarNoticia(item, "Cripto"))
-      .filter((item) => item !== null && imagemDisponivel(item.imagem))
-      .slice(0, 10),
-    ...feedsCategoria.flatMap(({ categoria, resultado }) =>
-      resultado.items
-        .map((item) => formatarNoticia(item, categoria))
-        .filter(
-          (item) => item !== null && imagemDisponivel(item.imagem),
-        )
+  const noticias = deduplicarNoticias(
+    [
+      ...infomoney.items
+        .map((item) => formatarNoticia(item, "Mercados", "pt"))
+        .filter((item) => item !== null && imagemDisponivel(item.imagem))
         .slice(0, 10),
-    ),
-  ]
-    .sort((a, b) => {
-      const dataA = a.data ? Date.parse(a.data) : 0;
-      const dataB = b.data ? Date.parse(b.data) : 0;
-      return dataB - dataA;
-    })
-    .slice(0, 60);
+      ...cryptoslate.items
+        .map((item) =>
+          formatarNoticia(
+            item,
+            item.title ? categoriaCryptoSlate(item.title) : "Cripto",
+            "en",
+          ),
+        )
+        .filter((item) => item !== null && imagemDisponivel(item.imagem))
+        .slice(0, 10),
+      ...feedsCategoria.flatMap(({ resultado }) =>
+        resultado.items
+          .map((item) =>
+            formatarNoticia(item, categoriaG1(item.link ?? "") ?? "Geral", "pt"),
+          )
+          .filter(
+            (item) => item !== null && imagemDisponivel(item.imagem),
+          )
+          .slice(0, 10),
+      ),
+    ]
+      .sort((a, b) => {
+        const dataA = a.data ? Date.parse(a.data) : 0;
+        const dataB = b.data ? Date.parse(b.data) : 0;
+        return dataB - dataA;
+      }),
+  ).slice(0, 60);
 
   return Response.json(
     { noticias },
