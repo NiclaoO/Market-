@@ -71,9 +71,8 @@ const feeds: FeedConfig[] = [
 const LIMITE_POR_EXECUCAO = 1;
 const LIMITE_ITENS_POR_FEED = 20;
 const MODELOS = [
-  "gemini-2.5-flash-lite",
-  "gemini-2.5-flash",
-  "gemini-2.0-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3.6-flash",
 ];
 
 async function buscarFeed(
@@ -341,7 +340,7 @@ export async function POST(request: Request) {
           }
           const _ai = new _GoogleGenAI({ apiKey: _geminiApiKey });
           const _response = await _ai.models.generateContent({
-            model: "gemini-2.5-flash-lite",
+            model: "gemini-3.5-flash-lite",
             contents: 'Responda apenas {"ok":true}',
             config: { responseMimeType: "application/json" },
           });
@@ -389,8 +388,8 @@ export async function POST(request: Request) {
             { status: number; body: string }
           > = {};
           for (const _modelo of [
-            "gemini-2.5-flash-lite",
-            "gemini-2.5-flash",
+            "gemini-3.5-flash-lite",
+            "gemini-3.6-flash",
           ]) {
             const _res = await fetch(
               `https://generativelanguage.googleapis.com/v1beta/models/${_modelo}:generateContent`,
