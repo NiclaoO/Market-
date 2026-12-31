@@ -2,10 +2,28 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { supabase } from "../../../supabaseClient";
 
 // Painel de automação (Fase A): feeds, configuração de IA,
 // prompts por categoria, autores por categoria e o switch Site Ativo.
+// Todas as leituras/escritas passam por /api/admin/painel (servidor,
+// com sessão) — o navegador nunca fala direto com o Supabase.
+
+async function api(acao: string, dados: Record<string, unknown> = {}) {
+  const r = await fetch("/api/admin/painel", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ acao, ...dados }),
+  });
+  if (r.status === 401) {
+    window.location.href = "/admin/login";
+    throw new Error("Sessão expirada.");
+  }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || !data.ok) {
+    throw new Error(data.erro || "Falha na operação.");
+  }
+  return data;
+}
 
 type ConfigPainel = {
   site_ativo: boolean;
@@ -73,37 +91,25 @@ export default function PainelAutomacao() {
   const carregarTudo = useCallback(async () => {
     setCarregando(true);
     try {
-      const { data: linhaConfig, error: erroConfig } = await supabase
-        .from("painel_config")
-        .select("*")
-        .eq("id", 1)
-        .maybeSingle();
-
-      if (erroConfig && erroConfig.code === "42P01") {
-        setTabelasOk(false);
+      const r = await fetch("/api/admin/painel");
+      if (r.status === 401) {
+        window.location.href = "/admin/login";
         return;
       }
-      if (erroConfig) throw erroConfig;
-      if (linhaConfig) setConfig(linhaConfig as ConfigPainel);
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok || !data.ok) {
+        if (data.tabelasOk === false) {
+          setTabelasOk(false);
+          return;
+        }
+        throw new Error(data.erro || "Falha ao carregar.");
+      }
       setTabelasOk(true);
-
-      const [feedsRes, promptsRes, autoresRes, imagensRes] = await Promise.all([
-        supabase
-          .from("painel_feeds")
-          .select("*")
-          .order("criado_em", { ascending: true }),
-        supabase.from("painel_prompts").select("*"),
-        supabase.from("painel_autores").select("*"),
-        supabase
-          .from("painel_imagens")
-          .select("*")
-          .order("criado_em", { ascending: true }),
-      ]);
-      if (feedsRes.error) throw feedsRes.error;
-      setFeeds((feedsRes.data ?? []) as FeedPainel[]);
-      setPrompts((promptsRes.data ?? []) as PromptPainel[]);
-      setAutores((autoresRes.data ?? []) as AutorPainel[]);
-      setImagens((imagensRes.data ?? []) as ImagemPainel[]);
+      if (data.config) setConfig(data.config as ConfigPainel);
+      setFeeds((data.feeds ?? []) as FeedPainel[]);
+      setPrompts((data.prompts ?? []) as PromptPainel[]);
+      setAutores((data.autores ?? []) as AutorPainel[]);
+      setImagens((data.imagens ?? []) as ImagemPainel[]);
     } catch (error) {
       console.error("Erro ao carregar o painel:", error);
       setErro(true);
@@ -120,11 +126,14 @@ export default function PainelAutomacao() {
   async function salvarConfig(prox: Partial<ConfigPainel>) {
     const atual = { ...config, ...prox };
     setConfig(atual);
-    const { error } = await supabase
-      .from("painel_config")
-      .upsert({ id: 1, ...atual, atualizado_em: new Date().toISOString() });
-    setErro(Boolean(error));
-    setStatus(error ? `Erro: ${error.message}` : "Configuração salva.");
+    try {
+      await api("salvar_config", { ...prox });
+      setErro(false);
+      setStatus("Configuração salva.");
+    } catch (e) {
+      setErro(true);
+      setStatus(`Erro: ${e instanceof Error ? e.message : "falha"}`);
+    }
   }
 
   async function alternarSiteAtivo() {
@@ -133,52 +142,66 @@ export default function PainelAutomacao() {
 
   async function adicionarFeed(evento: React.FormEvent<HTMLFormElement>) {
     evento.preventDefault();
-    const { error } = await supabase.from("painel_feeds").insert({
-      nome: novoNome.trim(),
-      url: novoUrl.trim(),
-      categoria: novaCategoria,
-      ativo: true,
-    });
-    if (error) {
+    try {
+      await api("adicionar_feed", {
+        nome: novoNome,
+        url: novoUrl,
+        categoria: novaCategoria,
+      });
+      setNovoNome("");
+      setNovoUrl("");
+      setErro(false);
+      setStatus("Feed adicionado.");
+      void carregarTudo();
+    } catch (e) {
       setErro(true);
-      setStatus(`Erro ao adicionar feed: ${error.message}`);
-      return;
+      setStatus(
+        `Erro ao adicionar feed: ${e instanceof Error ? e.message : "falha"}`,
+      );
     }
-    setNovoNome("");
-    setNovoUrl("");
-    setErro(false);
-    setStatus("Feed adicionado.");
-    void carregarTudo();
   }
 
   async function alternarFeed(feed: FeedPainel) {
-    await supabase
-      .from("painel_feeds")
-      .update({ ativo: !feed.ativo })
-      .eq("id", feed.id);
-    void carregarTudo();
+    try {
+      await api("alternar_feed", { id: feed.id, ativo: !feed.ativo });
+      void carregarTudo();
+    } catch (e) {
+      setErro(true);
+      setStatus(e instanceof Error ? e.message : "Falha ao atualizar feed.");
+    }
   }
 
   async function removerFeed(feed: FeedPainel) {
     if (!confirm(`Remover o feed "${feed.nome}"?`)) return;
-    await supabase.from("painel_feeds").delete().eq("id", feed.id);
-    void carregarTudo();
+    try {
+      await api("remover_feed", { id: feed.id });
+      void carregarTudo();
+    } catch (e) {
+      setErro(true);
+      setStatus(e instanceof Error ? e.message : "Falha ao remover feed.");
+    }
   }
 
   async function salvarPrompt(categoria: string, texto: string) {
-    const { error } = await supabase
-      .from("painel_prompts")
-      .upsert({ categoria, prompt: texto, atualizado_em: new Date().toISOString() });
-    setErro(Boolean(error));
-    setStatus(error ? `Erro: ${error.message}` : `Prompt de ${categoria} salvo.`);
+    try {
+      await api("salvar_prompt", { categoria, prompt: texto });
+      setErro(false);
+      setStatus(`Prompt de ${categoria} salvo.`);
+    } catch (e) {
+      setErro(true);
+      setStatus(e instanceof Error ? e.message : "Falha ao salvar prompt.");
+    }
   }
 
   async function salvarAutor(categoria: string, texto: string) {
-    const { error } = await supabase
-      .from("painel_autores")
-      .upsert({ categoria, autor: texto, atualizado_em: new Date().toISOString() });
-    setErro(Boolean(error));
-    setStatus(error ? `Erro: ${error.message}` : `Autor de ${categoria} salvo.`);
+    try {
+      await api("salvar_autor", { categoria, autor: texto });
+      setErro(false);
+      setStatus(`Autor de ${categoria} salvo.`);
+    } catch (e) {
+      setErro(true);
+      setStatus(e instanceof Error ? e.message : "Falha ao salvar autor.");
+    }
   }
 
   async function adicionarImagem(evento: React.FormEvent<HTMLFormElement>) {
@@ -194,24 +217,29 @@ export default function PainelAutomacao() {
       setStatus("Informe uma URL válida para a imagem.");
       return;
     }
-    const { error } = await supabase
-      .from("painel_imagens")
-      .insert({ categoria, url });
-    if (error) {
+    try {
+      await api("adicionar_imagem", { categoria, url });
+      setErro(false);
+      setStatus("Imagem adicionada ao pool.");
+      formulario.reset();
+      void carregarTudo();
+    } catch (e) {
       setErro(true);
-      setStatus(`Erro ao adicionar imagem: ${error.message}`);
-      return;
+      setStatus(
+        `Erro ao adicionar imagem: ${e instanceof Error ? e.message : "falha"}`,
+      );
     }
-    setErro(false);
-    setStatus("Imagem adicionada ao pool.");
-    formulario.reset();
-    void carregarTudo();
   }
 
   async function removerImagem(imagem: ImagemPainel) {
     if (!confirm("Remover esta imagem do pool?")) return;
-    await supabase.from("painel_imagens").delete().eq("id", imagem.id);
-    void carregarTudo();
+    try {
+      await api("remover_imagem", { id: imagem.id });
+      void carregarTudo();
+    } catch (e) {
+      setErro(true);
+      setStatus(e instanceof Error ? e.message : "Falha ao remover imagem.");
+    }
   }
 
   if (carregando) {
@@ -254,17 +282,29 @@ export default function PainelAutomacao() {
             </h1>
           </div>
 
-          <button
-            type="button"
-            onClick={alternarSiteAtivo}
-            className={`rounded-lg px-4 py-2 text-sm font-bold transition ${
-              config.site_ativo
-                ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/40 hover:bg-emerald-500/25"
-                : "bg-red-500/15 text-red-400 border border-red-500/40 hover:bg-red-500/25"
-            }`}
-          >
-            Site Ativo: {config.site_ativo ? "LIGADO" : "PAUSADO"}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={alternarSiteAtivo}
+              className={`rounded-lg px-4 py-2 text-sm font-bold transition ${
+                config.site_ativo
+                  ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/40 hover:bg-emerald-500/25"
+                  : "bg-red-500/15 text-red-400 border border-red-500/40 hover:bg-red-500/25"
+              }`}
+            >
+              Site Ativo: {config.site_ativo ? "LIGADO" : "PAUSADO"}
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                await fetch("/api/admin/logout", { method: "POST" });
+                window.location.href = "/admin/login";
+              }}
+              className="rounded-lg border border-slate-800 px-3 py-2 text-sm text-slate-400 transition hover:border-slate-700 hover:text-white"
+            >
+              Sair
+            </button>
+          </div>
         </div>
       </header>
 

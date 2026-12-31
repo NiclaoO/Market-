@@ -5,7 +5,6 @@ import dynamic from "next/dynamic";
 import { useState, type FormEvent } from "react";
 import DOMPurify from "dompurify";
 import "react-quill-new/dist/quill.snow.css";
-import { supabase } from "../../../supabaseClient";
 
 const ReactQuill = dynamic(() => import("react-quill-new"), { ssr: false });
 
@@ -80,28 +79,26 @@ export default function EscreverArtigo() {
     setStatus("Publicando artigo...");
 
     try {
-      const { data, error } = await supabase
-        .from("noticias")
-        .insert({
+      const r = await fetch("/api/admin/artigo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
           titulo: tituloLimpo,
-          imagem:
-            imagemLimpa ||
-            "https://placehold.co/800x500/1e293b/ffffff?text=Exclusivo",
+          imagem: imagemLimpa,
           categoria,
-          link_original: null,
           texto_completo: conteudoLimpo,
-        })
-        .select("id")
-        .single();
+        }),
+      });
+      if (r.status === 401) {
+        window.location.href = "/admin/login";
+        return;
+      }
+      const data = await r.json().catch(() => ({}));
 
-      if (error) {
-        console.error("Erro ao publicar artigo no Supabase:", error);
+      if (!r.ok || !data.ok) {
+        console.error("Erro ao publicar artigo:", data.erro);
         setErro(true);
-        setStatus(
-          error.code === "42501"
-            ? "O Supabase bloqueou a publicação. Verifique a política de inserção da tabela noticias."
-            : `Não foi possível publicar: ${error.message}`,
-        );
+        setStatus(`Não foi possível publicar: ${data.erro || "erro desconhecido"}`);
         return;
       }
 

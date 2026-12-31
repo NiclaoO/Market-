@@ -3,3 +3,6 @@ node_modules/
 *.tsbuildinfo
 .env*
 !.env.example
+
+# Local Netlify folder
+.netlify

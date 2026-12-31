@@ -336,14 +336,18 @@ export async function POST(request: Request) {
 
     etapa = "configuracao";
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    // Service key pra escrita (RLS travado); fallback pra anon enquanto
+    // a service key não estiver configurada.
+    const supabaseKey =
+      process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     const geminiApiKey = process.env.GEMINI_API_KEY;
     if (!supabaseUrl || !supabaseKey) {
       return NextResponse.json(
         {
           ok: false,
           etapa,
-          erro: "Configure NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_ANON_KEY.",
+          erro: "Configure NEXT_PUBLIC_SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY (ou NEXT_PUBLIC_SUPABASE_ANON_KEY).",
         },
         { status: 503 },
       );
