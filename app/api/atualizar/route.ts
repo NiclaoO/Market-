@@ -34,6 +34,7 @@ type FeedConfig = {
 type ItemParaPublicar = {
   tituloOriginal: string;
   resumoOriginal: string;
+  textoOriginal: string;
   linkOriginal: string;
   imagem: string;
   imagemDoPool: boolean;
@@ -62,20 +63,7 @@ const parser = new Parser<Record<string, unknown>, ItemRSS>({
   },
 });
 
-const feeds: FeedConfig[] = [
-  {
-    nome: "InfoMoney Mercados",
-    url: "https://www.infomoney.com.br/mercados/feed/",
-    categoria: "Mercados",
-  },
-  {
-    nome: "CryptoSlate",
-    url: "https://cryptoslate.com/feed/",
-    categoria: "Cripto",
-  },
-];
-
-const LIMITE_POR_EXECUCAO = 1;
+const LIMITE_POR_EXECUCAO = 5;
 const LIMITE_ITENS_POR_FEED = 20;
 const MODELOS = [
   "gemini-3.5-flash-lite",
@@ -84,13 +72,48 @@ const MODELOS = [
 
 async function buscarFeed(
   feedConfig: FeedConfig,
-): Promise<{ items: ItemRSS[]; sucesso: boolean }> {
+): Promise<{ items: ItemRSS[]; sucesso: boolean; erro?: string }> {
+  // 1a tentativa: fetch HTTP próprio com UA de navegador — alguns CDNs
+  // (WordPress/Brazil Journal) bloqueiam o UA padrão do rss-parser/node,
+  // especialmente a partir de IPs de datacenter como o do Netlify.
   try {
-    const feed = await parser.parseURL(feedConfig.url);
-    return { items: feed.items, sucesso: true };
-  } catch (error) {
-    console.error(`Erro ao buscar feed ${feedConfig.nome}:`, error);
-    return { items: [], sucesso: false };
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const resposta = await fetch(feedConfig.url, {
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          Accept: "application/rss+xml, application/xml, text/xml, */*",
+        },
+        signal: controller.signal,
+      });
+      if (!resposta.ok) throw new Error(`HTTP ${resposta.status}`);
+      const xml = await resposta.text();
+      const feed = await parser.parseString(xml);
+      return { items: feed.items, sucesso: true };
+    } finally {
+      clearTimeout(timeout);
+    }
+  } catch (erroFetch) {
+    // 2a tentativa: método antigo do rss-parser (parseURL).
+    try {
+      const feed = await parser.parseURL(feedConfig.url);
+      return { items: feed.items, sucesso: true };
+    } catch (erroUrl) {
+      const mensagem =
+        erroFetch instanceof Error ? erroFetch.message : String(erroFetch);
+      const mensagemUrl =
+        erroUrl instanceof Error ? erroUrl.message : String(erroUrl);
+      console.error(
+        `Erro ao buscar feed ${feedConfig.nome}: ${mensagem} | fallback: ${mensagemUrl}`,
+      );
+      return {
+        items: [],
+        sucesso: false,
+        erro: `${mensagem} (fallback: ${mensagemUrl})`,
+      };
+    }
   }
 }
 
@@ -135,9 +158,21 @@ function formatarItem(
     return null;
   }
 
+  // Texto completo do item (content:encoded / content), HTML removido —
+  // é o material que a IA usa pra escrever a matéria com profundidade.
+  const conteudoBruto =
+    item["content:encoded"] || item.content || item.description || "";
+  const textoOriginal = conteudoBruto
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&[a-z]+;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 4000);
+
   return {
     tituloOriginal,
     resumoOriginal: item.contentSnippet?.trim() || tituloOriginal,
+    textoOriginal,
     linkOriginal,
     imagem: usarPool ? imagemPool! : imagemOriginal,
     imagemDoPool: usarPool,
@@ -157,10 +192,11 @@ async function resumirComIA(
   promptCategoria?: string,
 ): Promise<ReescritaIA> {
   const instrucoes = [
-    "Você é editor de um portal de notícias brasileiro.",
-    "Crie um título conciso e um resumo factual curto em português do Brasil.",
+    "Você é editor-chefe de um portal de notícias brasileiro.",
+    "Crie um título preciso e uma matéria completa, bem contextualizada e com profundidade, em português do Brasil.",
+    "Desenvolva o assunto em parágrafos: contexto, o que aconteceu, por que importa e possíveis consequências — sempre a partir dos dados do RSS.",
     "Use somente os fatos presentes nos dados do RSS; não invente contexto nem reproduza frases do texto de origem.",
-    "Não faça uma reescrita integral da matéria. O resumo será publicado com atribuição e link para a fonte original.",
+    "Não faça uma reescrita integral da matéria. O conteúdo será publicado como matéria própria do portal.",
     'Retorne somente JSON válido no formato {"titulo":"...","resumo":"..."} .',
   ];
   if (config.promptGeral?.trim()) {
@@ -177,6 +213,7 @@ async function resumirComIA(
     JSON.stringify({
       titulo: item.tituloOriginal,
       resumo: item.resumoOriginal.slice(0, 1200),
+      texto_completo_da_fonte: item.textoOriginal,
     }),
   );
   const prompt = instrucoes.join("\n\n");
@@ -279,18 +316,13 @@ function extrairVideo(item: ItemRSS): string | null {
   return null;
 }
 
-function criarConteudoComFonte(
+function criarConteudoComHtml(
   resumo: string,
-  linkOriginal: string,
   creditarImagem = false,
 ): string {
-  const creditos = [
-    `<p><small>Resumo baseado em informações da <a href="${escaparHtml(linkOriginal)}" target="_blank" rel="noopener noreferrer">fonte original</a>.</small></p>`,
-  ];
+  const creditos: string[] = [];
   if (creditarImagem) {
-    creditos.push(
-      `<p><small>Imagem ilustrativa.</small></p>`,
-    );
+    creditos.push(`<p><small>Imagem ilustrativa.</small></p>`);
   }
   return [`<p>${escaparHtml(resumo)}</p>`, ...creditos].join("");
 }
@@ -375,14 +407,22 @@ export async function POST(request: Request) {
       });
     }
 
-    const feedsAtivos = painel.feeds
+    const feedsEfetivos = painel.feeds
       .filter((feed) => feed.ativo)
       .map((feed) => ({
         nome: feed.nome,
         url: feed.url,
         categoria: feed.categoria as CategoriaNoticia,
       }));
-    const feedsEfetivos = feedsAtivos.length > 0 ? feedsAtivos : feeds;
+
+    if (feedsEfetivos.length === 0) {
+      return NextResponse.json({
+        ok: true,
+        etapa,
+        success: true,
+        mensagem: "Nenhum feed ativo no painel. Nenhuma coleta realizada.",
+      });
+    }
 
     if (teste === "supabase") {
       etapa = "teste_supabase";
@@ -456,7 +496,11 @@ export async function POST(request: Request) {
 
     const fontesComErro = resultadosFeeds
       .filter(({ resultado }) => !resultado.sucesso)
-      .map(({ feedConfig }) => feedConfig.nome);
+      .map(({ feedConfig, resultado }) =>
+        resultado.erro
+          ? `${feedConfig.nome}: ${resultado.erro}`
+          : feedConfig.nome,
+      );
 
     if (candidatosUnicos.length === 0) {
       return NextResponse.json({
@@ -521,9 +565,8 @@ export async function POST(request: Request) {
           painel.config,
           painel.prompts[item.categoria],
         );
-        const baseHtml = criarConteudoComFonte(
+        const baseHtml = criarConteudoComHtml(
           resumo.resumo,
-          item.linkOriginal,
           item.imagemDoPool,
         );
         noticiasParaSalvar.push({
@@ -534,6 +577,7 @@ export async function POST(request: Request) {
           imagem: item.imagem,
           categoria: item.categoria,
           link_original: item.linkOriginal,
+          autor: painel.autores[item.categoria] || null,
         });
       } catch (error) {
         falhasNaReescrita += 1;
@@ -547,13 +591,31 @@ export async function POST(request: Request) {
     let inseridas = 0;
     if (noticiasParaSalvar.length > 0) {
       etapa = "salvar_supabase";
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from("noticias")
         .upsert(noticiasParaSalvar, {
           onConflict: "link_original",
           ignoreDuplicates: true,
         })
         .select("link_original");
+
+      // Coluna "autor" ainda não existe (migration 20261231120000 não
+      // aplicada): regrava sem o campo pra não travar a publicação.
+      if (error && String(error.message).includes("autor")) {
+        const semAutor = noticiasParaSalvar.map((n) => {
+          const { autor: _autor, ...resto } = n;
+          return resto;
+        });
+        const retry = await supabase
+          .from("noticias")
+          .upsert(semAutor, {
+            onConflict: "link_original",
+            ignoreDuplicates: true,
+          })
+          .select("link_original");
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error) {
         console.error("Erro ao salvar notícias no Supabase:", error);

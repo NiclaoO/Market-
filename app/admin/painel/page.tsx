@@ -185,22 +185,39 @@ export default function PainelAutomacao() {
   async function salvarPrompt(categoria: string, texto: string) {
     try {
       await api("salvar_prompt", { categoria, prompt: texto });
+      // atualiza o estado local pra aba não reabrir com valor antigo
+      setPrompts((atual) => {
+        const existe = atual.some((p) => p.categoria === categoria);
+        return existe
+          ? atual.map((p) => (p.categoria === categoria ? { ...p, prompt: texto } : p))
+          : [...atual, { categoria, prompt: texto }];
+      });
       setErro(false);
       setStatus(`Prompt de ${categoria} salvo.`);
+      return true;
     } catch (e) {
       setErro(true);
       setStatus(e instanceof Error ? e.message : "Falha ao salvar prompt.");
+      return false;
     }
   }
 
   async function salvarAutor(categoria: string, texto: string) {
     try {
       await api("salvar_autor", { categoria, autor: texto });
+      setAutores((atual) => {
+        const existe = atual.some((a) => a.categoria === categoria);
+        return existe
+          ? atual.map((a) => (a.categoria === categoria ? { ...a, autor: texto } : a))
+          : [...atual, { categoria, autor: texto }];
+      });
       setErro(false);
       setStatus(`Autor de ${categoria} salvo.`);
+      return true;
     } catch (e) {
       setErro(true);
       setStatus(e instanceof Error ? e.message : "Falha ao salvar autor.");
+      return false;
     }
   }
 
@@ -593,8 +610,8 @@ export default function PainelAutomacao() {
         {aba === "autores" && (
           <section className="space-y-4">
             <p className="text-sm text-slate-500">
-              Autor responsável por cada editoria (será exibido no artigo quando a
-              coluna de autor for implementada).
+              Autor responsável por cada editoria — aparece no artigo publicado
+              pelo cron.
             </p>
             {CATEGORIAS.map((categoria) => {
               const existente =
@@ -709,10 +726,15 @@ function PromptEditor({
   rotulo: string;
   valorPadrao: string;
   placeholder?: string;
-  onSalvar: (texto: string) => void | Promise<void>;
+  onSalvar: (texto: string) => boolean | Promise<boolean>;
 }) {
   const [texto, setTexto] = useState(valorPadrao);
   const [salvo, setSalvo] = useState(false);
+
+  // sincroniza quando o valor externo chega/muda (ex.: recarregar o painel)
+  useEffect(() => {
+    setTexto(valorPadrao);
+  }, [valorPadrao]);
 
   return (
     <div className="rounded-xl border border-slate-800 bg-[#0d1321] p-4">
@@ -723,9 +745,11 @@ function PromptEditor({
         <button
           type="button"
           onClick={async () => {
-            await onSalvar(texto);
-            setSalvo(true);
-            setTimeout(() => setSalvo(false), 2000);
+            const ok = await onSalvar(texto);
+            if (ok) {
+              setSalvo(true);
+              setTimeout(() => setSalvo(false), 2000);
+            }
           }}
           className="rounded bg-slate-800 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-slate-700"
         >

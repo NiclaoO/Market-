@@ -43,23 +43,6 @@ export const CONFIG_PADRAO: ConfigPainel = {
   promptGeral: null,
 };
 
-export const FEEDS_PADRAO: FeedPainel[] = [
-  {
-    id: "padrao-infomoney",
-    nome: "InfoMoney Mercados",
-    url: "https://www.infomoney.com.br/mercados/feed/",
-    categoria: "Mercados",
-    ativo: true,
-  },
-  {
-    id: "padrao-cryptoslate",
-    nome: "CryptoSlate",
-    url: "https://cryptoslate.com/feed/",
-    categoria: "Cripto",
-    ativo: true,
-  },
-];
-
 function isErroTabelaAusente(codigo: string | undefined): boolean {
   // 42P01 = tabela não existe; PGRST206/205 = tabela ausente no schema
   return codigo === "42P01" || codigo === "PGRST206" || codigo === "PGRST205";
@@ -137,7 +120,9 @@ export async function carregarPainel(
 
   return {
     config,
-    feeds: feeds.length > 0 ? feeds : FEEDS_PADRAO,
+    // sem fallback de feeds: se o painel não tiver nada ativo,
+    // o cron não publica (nada de voltar com fontes antigas).
+    feeds,
     prompts,
     autores,
     imagens,

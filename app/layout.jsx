@@ -45,13 +45,8 @@ export default function RootLayout({ children }) {
             Market Atlas
           </p>
           <p className="mt-2">
-            © {new Date().getFullYear()} · Notícias de fontes externas pertencem
-            aos respectivos veículos (g1, InfoMoney, CryptoSlate) · Cotações
-            fornecidas pela Brapi/B3
-          </p>
-          <p className="mt-1">
-            Este site é um agregador de conteúdo. Para a notícia completa, acesse
-            o link original.
+            © {new Date().getFullYear()} Market Atlas · Todos os direitos
+            reservados
           </p>
         </footer>
       </body>

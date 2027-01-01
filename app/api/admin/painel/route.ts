@@ -112,7 +112,8 @@ export async function POST(request: Request) {
 
     case "adicionar_feed": {
       const nome = texto(corpo.nome);
-      const url = texto(corpo.url);
+      // remove espaços/tabs/controles colados na colagem (ex. "url\tCategoria")
+      const url = texto(corpo.url).replace(/[\x00-\x20]+/g, "");
       const categoria = texto(corpo.categoria) || "Geral";
       if (!nome || !url) return erro("Nome e URL são obrigatórios.", 400);
       try {
