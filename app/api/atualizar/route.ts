@@ -13,7 +13,17 @@ import {
   type ConfigPainel,
 } from "../../../lib/painel";
 
-type CategoriaNoticia = "Mercados" | "Cripto" | "Tecnologia";
+type CategoriaNoticia =
+  | "Mercados"
+  | "Cripto"
+  | "Tecnologia"
+  | "Economia"
+  | "Política"
+  | "Mundo"
+  | "Geral"
+  | "Empresas"
+  | "Investimentos"
+  | "Finanças Pessoais";
 
 type ItemRSS = Parser.Item & {
   "content:encoded"?: string;
@@ -540,7 +550,50 @@ export async function POST(request: Request) {
     const filaNovas = candidatosUnicos.filter(
       (item) => !linksExistentes.has(item.linkOriginal),
     );
-    const lote = filaNovas.slice(0, LIMITE_POR_EXECUCAO);
+
+    // Rodízio por editoria: sem isso o feed que mais publica (ex.:
+    // Tecnoblog) engole os 5 slots e editorias com feed novo nunca
+    // publicam. Ordena as editorias pela última publicação (a mais
+    // antiga sai primeiro) e pega 1 de cada em rodízio até o limite.
+    const { data: recentes } = await supabase
+      .from("noticias")
+      .select("categoria, created_at")
+      .order("created_at", { ascending: false })
+      .limit(300);
+
+    const ultimaPorCat = new Map<string, string>();
+    for (const linha of recentes ?? []) {
+      const cat = String(linha.categoria ?? "").trim();
+      if (cat && !ultimaPorCat.has(cat)) {
+        ultimaPorCat.set(cat, linha.created_at ?? "");
+      }
+    }
+
+    const categoriasOrdem = [
+      ...new Set(filaNovas.map((item) => item.categoria)),
+    ].sort((a, b) =>
+      (ultimaPorCat.get(a) ?? "") < (ultimaPorCat.get(b) ?? "") ? -1 : 1,
+    );
+
+    const filasPorCat = new Map<string, typeof filaNovas>(
+      categoriasOrdem.map((categoria) => [
+        categoria,
+        filaNovas.filter((item) => item.categoria === categoria),
+      ]),
+    );
+
+    const lote: typeof filaNovas = [];
+    while (lote.length < LIMITE_POR_EXECUCAO) {
+      let avancou = false;
+      for (const categoria of categoriasOrdem) {
+        const proximo = filasPorCat.get(categoria)?.shift();
+        if (!proximo) continue;
+        lote.push(proximo);
+        avancou = true;
+        if (lote.length >= LIMITE_POR_EXECUCAO) break;
+      }
+      if (!avancou) break;
+    }
 
     if (lote.length === 0) {
       return NextResponse.json({

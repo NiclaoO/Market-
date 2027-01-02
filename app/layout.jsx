@@ -1,6 +1,20 @@
+import Link from "next/link";
 import "./globals.css";
 
 const SITE_URL = "https://marketatlasx.netlify.app"; // troque quando tiver domínio próprio
+
+const EDITORIAS_MENU = [
+  ["Últimas", "/"],
+  ["Mercados", "/categoria/mercados"],
+  ["Economia", "/categoria/economia"],
+  ["Empresas", "/categoria/empresas"],
+  ["Investimentos", "/categoria/investimentos"],
+  ["Finanças Pessoais", "/categoria/financas-pessoais"],
+  ["Política", "/categoria/politica"],
+  ["Tecnologia", "/categoria/tecnologia"],
+  ["Cripto", "/categoria/cripto"],
+  ["Mundo", "/categoria/mundo"],
+];
 
 export const metadata = {
   metadataBase: new URL(SITE_URL),
@@ -33,6 +47,30 @@ export default function RootLayout({ children }) {
   return (
     <html lang="pt-BR">
       <body>
+        <header className="sticky top-0 z-40 border-b border-gray-800 bg-black/95 backdrop-blur">
+          <div className="mx-auto flex max-w-7xl items-center gap-5 px-4 py-3">
+            <Link
+              href="/"
+              className="shrink-0 text-lg font-black uppercase tracking-widest text-white transition-colors hover:text-yellow-400 md:text-xl"
+            >
+              Market Atlas
+            </Link>
+            <nav
+              aria-label="Editorias"
+              className="flex min-w-0 flex-1 gap-1 overflow-x-auto text-xs font-bold uppercase tracking-wider sm:gap-2 sm:text-sm"
+            >
+              {EDITORIAS_MENU.map(([rotulo, href]) => (
+                <Link
+                  key={rotulo}
+                  href={href}
+                  className="shrink-0 rounded px-2.5 py-1.5 text-gray-400 transition-colors hover:bg-gray-900 hover:text-yellow-400 sm:px-3"
+                >
+                  {rotulo}
+                </Link>
+              ))}
+            </nav>
+          </div>
+        </header>
         {children}
         <script
           type="application/ld+json"

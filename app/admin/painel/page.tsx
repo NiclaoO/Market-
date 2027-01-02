@@ -55,6 +55,9 @@ const CATEGORIAS = [
   "Tecnologia",
   "Cripto",
   "Mundo",
+  "Empresas",
+  "Investimentos",
+  "Finanças Pessoais",
   "Geral",
 ];
 
